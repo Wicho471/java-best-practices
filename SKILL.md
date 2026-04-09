@@ -5,10 +5,9 @@ description: >
   de consola hasta aplicaciones de escritorio, librerías o sistemas distribuidos.
   Usa esta skill siempre que el usuario escriba, revise, refactorice o diseñe código
   Java — incluso si no lo pide explícitamente. Cubre principios SOLID, Clean Code,
-  DRY, KISS, YAGNI, composición, Ley de Demeter, Early Return y Fail Fast,
-  diseño funcional con java.util.function y concurrencia con Executors, CompletableFuture
-  e hilos virtuales (Java 21+). Actívala ante cualquier clase, método, interfaz o
-  entidad en Java, independientemente del tamaño o framework del proyecto.
+  DRY, KISS, YAGNI, composición, Ley de Demeter, Early Return y Fail Fast. Actívala
+  ante cualquier clase, método, interfaz o entidad en Java, independientemente del
+  tamaño o framework del proyecto.
 compatibility: Java 17+, framework-agnóstico
 ---
 
@@ -16,8 +15,7 @@ compatibility: Java 17+, framework-agnóstico
 
 Esta skill garantiza que **todo código Java generado, revisado o refactorizado** cumpla
 con las mejores prácticas del ecosistema Java, sin importar si el contexto es un
-ejercicio académico, una librería, una aplicación de consola, una aplicación de escritorio,
-una herramienta de procesamiento de datos o un sistema distribuido.
+ejercicio académico, una librería, una aplicación de consola o un sistema distribuido.
 
 ---
 
@@ -25,7 +23,7 @@ una herramienta de procesamiento de datos o un sistema distribuido.
 
 Antes de escribir o revisar cualquier código Java, Claude debe:
 
-1. **Identificar el contexto** (ejercicio simple, librería, aplicación de consola, escritorio, backend, procesamiento de datos, móvil, etc.)
+1. **Identificar el contexto** (ejercicio simple, librería, aplicación de consola, sistema distribuido, etc.)
 2. **Aplicar SIEMPRE las reglas universales** (sección siguiente)
 3. **Escalar las reglas de diseño** según el tamaño del proyecto (tabla de contexto)
 4. **Consultar los archivos de reglas** para ejemplos concretos de cada principio
@@ -41,6 +39,7 @@ una API con 200 clases.
 |---|---|
 | Todo el código fuente en inglés — identificadores, Javadoc, logs y excepciones | `rule/java-code-language.md` |
 | Convenciones de nomenclatura estándar de Java — PascalCase, camelCase, UPPER_SNAKE_CASE | `rule/java-naming-conventions.md` |
+| Importaciones explícitas en cabecera; prohibidos FQN inline y wildcard imports | `rule/java-imports.md` |
 | Nunca usar Raw Types (`List` → `List<T>`); regla PECS para comodines | `rule/java-generics.md` |
 | Sin comentarios `//` en cuerpo de métodos; Javadoc solo donde aporte contrato | `rule/java-comments.md` |
 | `System.out.println` prohibido; usar SLF4J/Log4j con niveles y parametrización | `rule/java-logging.md` |
@@ -63,8 +62,6 @@ una API con 200 clases.
 | Streams para transformaciones encadenadas; bucles para lógica con efectos | `rule/java-streams-and-lambdas.md` |
 | `StringBuilder` en bucles; prohibido `String` concatenado con `+` en iteraciones | `rule/java-strings.md` |
 | `private` por defecto; visibilidad mínima necesaria en cada miembro | `rule/java-visibility.md` |
-| `java.util.function` solo para diferir o pasar comportamiento; no como sustituto de métodos | `rule/java-functional-design.md` |
-| No crear hilos directamente; usar ExecutorService o hilos virtuales (Java 21+) | `rule/java-concurrency.md` |
 
 ---
 
@@ -104,7 +101,6 @@ Además de todo lo anterior, aplicar con rigor:
 - **OCP en casos de uso**: nuevas reglas de negocio = nuevas clases, no modificaciones a las existentes
 - **LSP en jerarquías de dominio**: si hay herencia, respetar contratos sin sorpresas
 - **Ley de Demeter**: nunca `order.getCustomer().getAddress().getCountry()` en una clase de orquestación; delegar en métodos del dominio
-- **Concurrencia solo donde el dominio la exige**: identificar qué partes son realmente I/O-bound o CPU-bound antes de introducir ExecutorService o hilos virtuales
 
 ---
 
@@ -112,6 +108,8 @@ Además de todo lo anterior, aplicar con rigor:
 
 Antes de entregar cualquier fragmento de código Java, verificar:
 
+- [ ] ¿Hay FQN inline (paquete completo dentro de un método) sin colisión de nombres que lo justifique?
+- [ ] ¿Hay `import ...*` wildcard imports en lugar de importaciones explícitas?
 - [ ] ¿Hay identificadores, Javadoc o mensajes de excepción que no estén en inglés?
 - [ ] ¿Algún identificador viola las convenciones de nomenclatura (PascalCase, camelCase, UPPER_SNAKE_CASE)?
 - [ ] ¿Hay `if-else` que solo asigna o retorna un valor y podría ser un ternario?
@@ -132,13 +130,6 @@ Antes de entregar cualquier fragmento de código Java, verificar:
 - [ ] ¿Se usa `new ConcreteClass()` donde debería haber inyección?
 - [ ] ¿La interfaz agrupa operaciones de dominios distintos?
 - [ ] ¿Hay herencia donde la composición sería más adecuada?
-- [ ] ¿Se usa `Consumer`/`Supplier`/`Function` donde un método privado sería más claro?
-- [ ] ¿El cuerpo de una lambda supera 2–3 líneas sin extraerse a un método con nombre?
-- [ ] ¿Se crean hilos con `new Thread()` en lugar de un `ExecutorService`?
-- [ ] ¿El `ExecutorService` se cierra correctamente (try-with-resources o shutdown explícito)?
-- [ ] ¿Se captura `InterruptedException` sin restaurar el flag de interrupción?
-- [ ] ¿Se usa `synchronized` en métodos que hacen I/O en Java 21+? (potencial pinning)
-- [ ] ¿Se usa `newVirtualThreadPerTaskExecutor()` para tareas CPU-bound?
 
 ---
 
@@ -166,13 +157,12 @@ rule/
 ├── java-code-language.md                  → Todo el código en inglés; literales al usuario según idioma del producto
 ├── java-collections.md                    → Elegir la colección correcta, inmutabilidad, encapsulamiento
 ├── java-comments.md                       → Sin // en métodos; Javadoc solo donde aporte contrato real
-├── java-concurrency.md                    → Executors, CompletableFuture, sincronización, hilos virtuales (Java 21+)
 ├── java-datetime.md                       → java.time.*, prohibir Date/Calendar, LocalDate/Instant
 ├── java-dto-records.md                    → DTOs con record, validaciones Jakarta, grupos, validadores propios
 ├── java-exceptions.md                     → Checked vs unchecked, excepciones de dominio, antipatrones
-├── java-functional-design.md              → java.util.function, lazy evaluation, Consumer/Supplier/Predicate/Function
 ├── java-generics.md                       → Raw Types y ClassCastException, comodines, regla PECS
 ├── java-immutability.md                   → final, record, objetos de valor, colecciones inmutables
+├── java-imports.md                        → Prohibir FQN inline y wildcard imports; importaciones explícitas ordenadas
 ├── java-logging.md                        → SLF4J/Log4j, niveles, parametrización, MDC, prohibir System.out
 ├── java-lombok.md                         → @Builder, @Slf4j, @RequiredArgsConstructor; prohibir @Data
 ├── java-naming-conventions.md             → PascalCase, camelCase, UPPER_SNAKE_CASE, paquetes, sufijos
@@ -198,7 +188,3 @@ Cuando Claude genera o revisa código Java con esta skill activa:
    la misma explicación arquitectónica que un sistema con 30+ clases
 5. **No sobreingeniería**: aplicar KISS y YAGNI también al elegir qué reglas
    aplicar — un `main()` de demostración no necesita interfaces ni DIP
-6. **Concurrencia solo cuando hay necesidad real**: no introducir ExecutorService,
-   CompletableFuture ni hilos virtuales en código que no tiene paralelismo genuino
-7. **Funcional solo cuando difiere o compone**: no sustituir métodos ordinarios por
-   lambdas o interfaces funcionales sin una razón clara de lazy evaluation o composición

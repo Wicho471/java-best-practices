@@ -14,13 +14,13 @@ O instalar manualmente: descarga `java-best-practices.zip` y descomprímelo en e
 
 ## Qué incluye
 
-34 reglas organizadas por categoría:
+33 reglas organizadas por categoría:
 
 | Categoría | Reglas |
 |---|---|
 | **Clean Code / Design** | `design-clean-code`, `design-single-responsibility`, `design-early-return`, `design-dry`, `design-kiss`, `design-yagni`, `design-composition-over-inheritance`, `design-law-of-demeter`, `design-error-handling` |
 | **SOLID** | `solid-ocp`, `solid-dip`, `solid-isp`, `solid-lsp` |
-| **Java** | `java-build-tools`, `java-code-language`, `java-collections`, `java-comments`, `java-concurrency`, `java-datetime`, `java-dto-records`, `java-exceptions`, `java-functional-design`, `java-generics`, `java-immutability`, `java-logging`, `java-lombok`, `java-naming-conventions`, `java-object-methods`, `java-project-structure`, `java-resources`, `java-streams-and-lambdas`, `java-strings`, `java-ternary-operator`, `java-visibility` |
+| **Java** | `java-build-tools`, `java-code-language`, `java-collections`, `java-comments`, `java-datetime`, `java-dto-records`, `java-exceptions`, `java-generics`, `java-immutability`, `java-imports`, `java-logging`, `java-lombok`, `java-naming-conventions`, `java-object-methods`, `java-project-structure`, `java-resources`, `java-streams-and-lambdas`, `java-strings`, `java-ternary-operator`, `java-visibility` |
 
 Cada regla incluye:
 
@@ -31,20 +31,7 @@ Cada regla incluye:
 
 ## Compatibilidad
 
-Java 17+ · Java 21+ para hilos virtuales · framework-agnóstico · Maven / Gradle · cualquier IDE o entorno de texto plano
-
-## Tipos de proyecto soportados
-
-La skill está diseñada para ser agnóstica al tipo de proyecto. Las reglas aplican en:
-
-- Herramientas de consola y utilidades de línea de comandos
-- Aplicaciones de escritorio y visuales (Swing, JavaFX)
-- Desarrollo web y backend (con o sin framework)
-- Procesamiento de datos e infraestructura (ETL, batch, pipelines)
-- Librerías y SDKs reutilizables
-- Desarrollo móvil (Android con SDK Java)
-
-Las reglas de diseño escalan según el tamaño del proyecto: un ejercicio de consola de 3 clases no recibe el mismo tratamiento que un sistema de 50 clases. Ver `SKILL.md` para la tabla de escala.
+Java 17+ · framework-agnóstico · Maven / Gradle · cualquier IDE o entorno de texto plano
 
 ## Cómo funciona
 
@@ -53,15 +40,6 @@ El agente lee `SKILL.md` para decidir si la skill es relevante (basado en la des
 ```
 java-best-practices/
 ├── SKILL.md          ← orquestador: cuándo activar y qué reglas aplicar
-├── AGENTS.md         ← documento compilado con todas las reglas para agentes sin acceso a archivos
-├── README.md         ← este archivo
 └── rule/
     └── *.md          ← reglas individuales con ejemplos de código
 ```
-
-## Reglas nuevas en esta versión
-
-| Regla | Descripción |
-|---|---|
-| `java-functional-design` | Uso correcto de `java.util.function`: `Consumer`, `Supplier`, `Predicate`, `Function`. Cuándo diferir con lazy evaluation y cuándo un método ordinario es más claro. |
-| `java-concurrency` | Gestión de concurrencia con `ExecutorService`, `CompletableFuture`, sincronización y colecciones concurrentes. Incluye hilos virtuales de Java 21+ y cuándo usarlos frente a hilos de plataforma. |

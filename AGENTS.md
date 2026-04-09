@@ -5040,6 +5040,184 @@ public class Course {
 ---
 
 ---
+title: java-imports
+impact: HIGH
+tags: imports, fqn, wildcard, fully-qualified-names, espacio-de-nombres, legibilidad, java
+---
+
+## Las importaciones van en la cabecera — nunca dentro del cuerpo del código
+
+Hay dos antipatrones de importación que degradan la legibilidad y la robustez del código: los **Fully Qualified Names inline** (escribir el paquete completo dentro del cuerpo de un método) y los **Wildcard Imports** (importar con `*`). Ambos están prohibidos salvo las excepciones indicadas abajo.
+
+---
+
+## Fully Qualified Names (FQN) inline — prohibidos en cuerpo de métodos
+
+Escribir el nombre completo del paquete dentro del cuerpo de un método, constructor o campo introduce ruido que el lector tiene que saltarse mentalmente para entender la lógica.
+
+### Incorrecto — FQN dentro del cuerpo
+
+```java
+// ❌ El paquete completo en el cuerpo es ruido que oculta la lógica
+public class SceneBuilder {
+
+    public void attachNode(Object raw) {
+        if (raw instanceof javafx.scene.Node node) {
+            javafx.scene.layout.StackPane root = new javafx.scene.layout.StackPane();
+            root.getChildren().add(node);
+            javafx.application.Platform.runLater(() -> root.requestLayout());
+        }
+    }
+}
+```
+
+### Correcto — importaciones en la cabecera
+
+```java
+// ✅ El cuerpo solo contiene lógica; las dependencias están declaradas arriba
+import javafx.application.Platform;
+import javafx.scene.Node;
+import javafx.scene.layout.StackPane;
+
+public class SceneBuilder {
+
+    public void attachNode(Object raw) {
+        if (raw instanceof Node node) {
+            StackPane root = new StackPane();
+            root.getChildren().add(node);
+            Platform.runLater(root::requestLayout);
+        }
+    }
+}
+```
+
+---
+
+## Única excepción válida para FQN — colisión de nombres
+
+Cuando dos clases de paquetes distintos tienen el mismo nombre simple y ambas son necesarias en el mismo archivo, una se importa normalmente y la otra se referencia con FQN. Es la única situación donde el FQN dentro del cuerpo está justificado.
+
+```java
+// ✅ Colisión: java.util.Date y java.sql.Date en el mismo archivo
+import java.util.Date;                  // se importa la más usada
+
+public class EventMapper {
+
+    /**
+     * Converts a utility date to a SQL date for persistence.
+     *
+     * @param utilDate source date
+     * @return SQL date representation
+     */
+    public java.sql.Date toSqlDate(Date utilDate) {
+        return new java.sql.Date(utilDate.getTime());   // FQN obligatorio aquí
+    }
+}
+```
+
+> La colisión es la única razón válida. Si solo usas una de las dos clases, importa normalmente y elimina el FQN.
+
+---
+
+## Wildcard Imports — prohibidos
+
+`import java.util.*` importa todo el paquete de forma implícita. Está prohibido por tres razones:
+
+**1. Contamina el espacio de nombres.** Si una versión futura de Java o de una librería añade una clase con el mismo nombre que una tuya, el compilador reportará ambigüedad y el código se romperá sin que hayas cambiado nada.
+
+**2. Oculta las dependencias reales.** Con importaciones explícitas, basta mirar las primeras líneas del archivo para saber exactamente de qué depende la clase. Con wildcards, esa información desaparece.
+
+**3. Dificulta el análisis estático.** Las herramientas de refactoring, los linters y los IDEs trabajan mejor con importaciones explícitas — pueden detectar importaciones no usadas, ordenarlas y eliminarlas con precisión.
+
+### Incorrecto — wildcard imports
+
+```java
+// ❌ ¿Qué se usa realmente de java.util? ¿De java.io? Imposible saberlo sin leer todo el archivo
+import java.util.*;
+import java.io.*;
+import java.nio.file.*;
+
+public class ConfigLoader {
+    ...
+}
+```
+
+### Correcto — importaciones explícitas
+
+```java
+// ✅ Las dependencias son visibles de un vistazo
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.Properties;
+
+public class ConfigLoader {
+    ...
+}
+```
+
+### El riesgo concreto de los wildcards
+
+```java
+// Hoy esto compila sin problema:
+import java.awt.*;      // contiene una clase 'List' en versiones antiguas de AWT
+
+// Si en el futuro una librería que usas añade:
+//   com.example.lib.List
+// y tú ya tienes:
+//   import com.example.lib.*;
+// el compilador no sabrá cuál 'List' usar → error de ambigüedad en código que no tocaste
+```
+
+---
+
+## Orden estándar de importaciones
+
+El orden convencional en Java (también el que aplican IntelliJ y el Google Java Style Guide) es:
+
+```
+1. java.*          — clases del JDK estándar
+2. javax.*         — extensiones estándar
+3. (línea en blanco)
+4. org.*           — librerías de organizaciones (Apache, JUnit, SLF4J...)
+5. com.*           — librerías de empresas (Google Guava, Jackson...)
+6. (línea en blanco)
+7. imports del propio proyecto
+```
+
+```java
+// ✅ Ejemplo con orden correcto
+import java.io.IOException;
+import java.util.List;
+import java.util.Map;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import com.company.app.model.Order;
+import com.company.app.model.OrderStatus;
+```
+
+> Configura tu IDE para aplicar este orden automáticamente al guardar. En IntelliJ: **Settings → Editor → Code Style → Java → Imports**.
+
+---
+
+## Señales de violación
+
+| Señal | Corrección |
+|---|---|
+| Paquete completo dentro de un método (`new java.util.ArrayList<>()`) | Mover a importación en cabecera |
+| FQN en campo de instancia (`private java.time.Instant createdAt`) | Importar explícitamente |
+| `import java.util.*` o cualquier `import ….*` | Reemplazar con importaciones explícitas de cada clase usada |
+| Archivo con imports sin ordenar mezclando `java.*` y `com.*` | Reordenar por grupo |
+| FQN usado sin colisión real de nombres | Eliminar el paquete y agregar la importación |
+
+---
+
+---
 title: java-logging
 impact: CRITICAL
 tags: logging, slf4j, log4j, system-out, lombok, slf4j, producción, java
@@ -7445,707 +7623,3 @@ public class OrderService {
 
 ---
 
-
----
-title: java-functional-design
-impact: MEDIUM
-tags: funcional, java.util.function, lazy-evaluation, consumer, supplier, predicate, function, legibilidad
----
-
----
-
-## `java.util.function` existe para diferir y componer comportamiento, no para reemplazar métodos
-
-Las interfaces funcionales de `java.util.function` —`Consumer`, `Supplier`, `Predicate`, `Function`, `BiFunction` y sus variantes— permiten dos cosas fundamentales: **diferir la ejecución** (lazy evaluation) y **pasar comportamiento como parámetro**. Su uso correcto emerge de una necesidad real: ejecutar algo más tarde, en otro lugar, o solo si hace falta. Usarlas sin esa necesidad complica el código sin aportar nada.
-
-La pregunta correcta antes de introducir una interfaz funcional: **¿necesito diferir esta lógica, pasarla como argumento o componerla con otra?** Si la respuesta es no, un método ordinario es más claro.
-
----
-
-## `Supplier<T>` — diferir la creación o el cálculo costoso
-
-`Supplier<T>` representa una fuente de valor que aún no se ha evaluado. Su razón de existir es la **evaluación perezosa**: no calcular algo hasta que sea necesario, o no calcularlo si al final no va a usarse.
-
-### Incorrecto — calcular el valor antes de saber si se necesita
-
-```java
-// ❌ El mensaje de error se construye siempre, aunque la condición no se cumpla
-public void validate(User user) {
-    String errorMessage = buildDetailedErrorReport(user); // costoso
-    if (!user.isActive()) {
-        throw new IllegalStateException(errorMessage);
-    }
-}
-```
-
-### Correcto — diferir la construcción del valor hasta que sea necesario
-
-```java
-// ✅ El mensaje solo se construye si la validación falla
-public void validate(User user) {
-    if (!user.isActive()) {
-        throw new IllegalStateException(buildDetailedErrorReport(user));
-    }
-}
-
-// ✅ Cuando el llamador controla el contexto de construcción
-public void validate(User user, Supplier<String> errorMessageSupplier) {
-    if (!user.isActive()) {
-        throw new IllegalStateException(errorMessageSupplier.get());
-    }
-}
-```
-
-`Supplier` en parámetros es útil en métodos de utilidad o librerías que no conocen de antemano cómo construir el valor. En código de dominio propio, diferir con un método privado directo suele ser más claro.
-
-### Señales de uso correcto de `Supplier`
-
-| Situación | ¿Usar `Supplier`? |
-|---|---|
-| Valor costoso que puede no usarse nunca | ✅ Sí |
-| Inicialización diferida de un campo | ✅ Sí, con `Supplier` o referencia a método |
-| Valor que siempre se necesita y es barato de calcular | ❌ No — calcular directamente |
-| Sustituir un método privado sin pasar el método como parámetro | ❌ No — el método privado es más claro |
-
----
-
-## `Consumer<T>` — ejecutar un efecto sobre un valor
-
-`Consumer<T>` representa una acción que recibe un valor y produce un efecto secundario sin retornar nada. Es el tipo funcional adecuado cuando el llamador quiere decidir **qué hacer** con cada elemento, no qué transformar.
-
-### Incorrecto — `Consumer` que esconde decisiones de control de flujo
-
-```java
-// ❌ El consumer recibe responsabilidad de negocio que no le corresponde
-public void processOrders(List<Order> orders, Consumer<Order> handler) {
-    orders.forEach(order -> {
-        if (order.isValid()) handler.accept(order);
-        else log.warn("Skipping invalid order: {}", order.getId());
-    });
-}
-
-// El llamador pasa un consumer que además valida — roles mezclados
-processOrders(orders, order -> {
-    order.markAsProcessed();
-    repository.save(order);
-    emailService.notify(order.getCustomer());
-});
-```
-
-### Correcto — `Consumer` para un único efecto bien delimitado
-
-```java
-// ✅ El consumer hace exactamente una cosa
-public void processEachOrder(List<Order> validOrders, Consumer<Order> onProcess) {
-    validOrders.forEach(onProcess);
-}
-
-// El llamador decide el efecto; la validación ocurre antes, en otro lugar
-List<Order> validOrders = orders.stream().filter(Order::isValid).toList();
-processEachOrder(validOrders, order -> repository.save(order));
-```
-
-`Consumer` no está pensado para contener lógica de negocio, validaciones ni decisiones de flujo. Cuando el cuerpo del consumer supera dos líneas o contiene `if`, extraer a un método privado con nombre descriptivo y pasar la referencia al método.
-
-```java
-// ❌ Lambda larga que oculta la intención
-orders.forEach(order -> {
-    order.setStatus(Status.PROCESSED);
-    order.setUpdatedAt(Instant.now());
-    repository.save(order);
-    auditLog.record(order.getId(), "processed");
-});
-
-// ✅ Referencia a método con nombre que describe el efecto
-orders.forEach(this::markAndPersistOrder);
-
-private void markAndPersistOrder(Order order) {
-    order.setStatus(Status.PROCESSED);
-    order.setUpdatedAt(Instant.now());
-    repository.save(order);
-    auditLog.record(order.getId(), "processed");
-}
-```
-
----
-
-## `Predicate<T>` — encapsular una condición reutilizable o componible
-
-`Predicate<T>` es adecuado cuando una condición va a **reutilizarse en varios lugares**, **componerse con otras condiciones** (`and`, `or`, `negate`), o **pasarse como parámetro** a un método genérico de filtrado.
-
-### Incorrecto — `Predicate` para una condición de un solo uso
-
-```java
-// ❌ Sobre-ingeniería: el Predicate no se reutiliza ni compone
-Predicate<User> isActive = user -> user.getStatus() == UserStatus.ACTIVE;
-List<User> active = users.stream().filter(isActive).toList();
-
-// Más claro sin el Predicate intermedio
-List<User> active = users.stream()
-    .filter(user -> user.getStatus() == UserStatus.ACTIVE)
-    .toList();
-
-// O mejor aún, con referencia a método si la clase User tiene el método
-List<User> active = users.stream().filter(User::isActive).toList();
-```
-
-### Correcto — `Predicate` para condiciones reutilizables o compuestas
-
-```java
-// ✅ Los predicados se combinan para construir filtros más específicos
-public final class UserPredicates {
-
-    private UserPredicates() {}
-
-    public static Predicate<User> isActive() {
-        return user -> user.getStatus() == UserStatus.ACTIVE;
-    }
-
-    public static Predicate<User> hasVerifiedEmail() {
-        return user -> user.getEmail() != null && user.isEmailVerified();
-    }
-
-    public static Predicate<User> hasRole(Role role) {
-        return user -> user.getRoles().contains(role);
-    }
-}
-
-// El llamador combina según necesidad
-List<User> eligibleAdmins = users.stream()
-    .filter(isActive().and(hasVerifiedEmail()).and(hasRole(Role.ADMIN)))
-    .toList();
-```
-
----
-
-## `Function<T, R>` y `BiFunction<T, U, R>` — transformar valores
-
-`Function<T, R>` describe una transformación pura: dado un valor, producir otro. Es adecuado cuando la transformación **varía según el contexto** y el llamador necesita pasarla como argumento.
-
-### Incorrecto — `Function` donde un método ordinario es más claro
-
-```java
-// ❌ Complejidad innecesaria: la función no varía, siempre es la misma
-Function<User, String> toDisplayName = user ->
-    user.getFirstName() + " " + user.getLastName();
-
-List<String> names = users.stream().map(toDisplayName).toList();
-
-// Más simple y más claro
-List<String> names = users.stream().map(User::toDisplayName).toList();
-```
-
-### Correcto — `Function` cuando el comportamiento de transformación es intercambiable
-
-```java
-// ✅ El llamador decide la estrategia de serialización
-public <R> List<R> exportUsers(List<User> users, Function<User, R> serializer) {
-    return users.stream().map(serializer).toList();
-}
-
-// Distintas llamadas usan distintas transformaciones
-List<UserDto> dtos = exportUsers(users, UserDto::from);
-List<String> csvRows = exportUsers(users, CsvFormatter::format);
-List<JsonNode> json = exportUsers(users, JsonSerializer::toNode);
-```
-
-### Composición de funciones
-
-`Function` permite componer transformaciones con `andThen` y `compose`. Solo usar cuando la composición clarifica el flujo; si el resultado es menos legible que un método privado encadenado, elegir el método privado.
-
-```java
-// ✅ Composición cuando los pasos son intercambiables o configurables externamente
-Function<String, String> normalize = String::trim;
-Function<String, String> toUpperCase = String::toUpperCase;
-Function<String, String> normalizeAndUpperCase = normalize.andThen(toUpperCase);
-
-// ❌ Composición cuando un método privado con nombre sería más claro
-Function<Order, Invoice> pipeline = enrichOrder.andThen(calculateTax).andThen(generateInvoice);
-// → Preferir un método privado: Invoice buildInvoice(Order order) { ... }
-```
-
----
-
-## Lazy evaluation — principios generales
-
-La evaluación perezosa consiste en no ejecutar código hasta que su resultado sea necesario. `java.util.function` la habilita, pero no es la única herramienta.
-
-### Cuándo la evaluación perezosa es valiosa
-
-| Situación | Técnica recomendada |
-|---|---|
-| Cálculo costoso que puede no usarse | `Supplier<T>` o método diferido |
-| Colección grande donde solo se necesitan algunos elementos | `Stream` con operaciones intermedias perezosas |
-| Inicialización costosa de campo no siempre accedido | Inicialización perezosa con `Supplier` o campo nulo + inicialización en getter |
-| Log con interpolación costosa | `log.debug(() -> "Estado: " + buildExpensiveState())` |
-
-### Streams y evaluación perezosa
-
-Las operaciones intermedias de un stream (`filter`, `map`, `flatMap`) son perezosas: no se ejecutan hasta que una operación terminal (`collect`, `findFirst`, `count`) lo solicita. Esto es evaluación perezosa integrada en la plataforma.
-
-```java
-// ✅ Solo se procesan los primeros 10 elementos que pasan el filtro
-// No se filtra ni transforma la colección completa
-List<Invoice> sample = allInvoices.stream()
-    .filter(Invoice::isPending)
-    .map(invoiceService::enrich)  // costoso — solo se llama para los que pasen el filtro
-    .limit(10)
-    .toList();
-```
-
----
-
-## Cuándo no usar interfaces funcionales de `java.util.function`
-
-| Situación | Por qué no usarlas |
-|---|---|
-| La lógica no varía entre llamadas | Un método privado expresa mejor la intención |
-| El cuerpo supera 2–3 líneas | Extraer a método con nombre; la lambda pierde claridad |
-| Hay efectos secundarios complejos | Un método con nombre documenta mejor el efecto |
-| Se encadenan más de 2–3 funciones | La composición se vuelve difícil de depurar |
-| Se necesita lanzar checked exceptions | Las interfaces funcionales no las declaran; el casting es ruido |
-
-### El caso de las checked exceptions
-
-Las interfaces de `java.util.function` no declaran checked exceptions. Forzarlas produce castings feos o interfaces funcionales propias que pocas veces valen la pena.
-
-```java
-// ❌ Feo — checked exception envuelta en unchecked solo para satisfacer la firma
-Function<Path, String> readFile = path -> {
-    try {
-        return Files.readString(path);
-    } catch (IOException e) {
-        throw new UncheckedIOException(e);
-    }
-};
-
-// ✅ Método privado con la firma correcta
-private String readFile(Path path) throws IOException {
-    return Files.readString(path);
-}
-```
-
----
-
-## Señales de violación
-
-| Señal | Descripción |
-|---|---|
-| `Consumer` con más de 2–3 líneas de cuerpo | Extraer a método privado y pasar referencia |
-| `Supplier` para un valor siempre necesario y barato | Calcular directamente; no hay nada que diferir |
-| `Predicate` de un solo uso sin composición | Usar lambda inline o referencia a método |
-| `Function` que nunca varía entre llamadas | Reemplazar por método privado |
-| Composición de más de 3 funciones con `andThen`/`compose` | Extraer a método privado con nombre descriptivo |
-| Checked exception envuelta en `RuntimeException` dentro de una lambda | Usar método privado con la firma correcta |
-| `BiFunction` con lógica de negocio extensa | Extraer a clase de dominio con método propio |
-
----
-
----
-title: java-concurrency
-impact: HIGH
-tags: concurrencia, threads, executors, virtual-threads, CompletableFuture, sincronización, java21
----
-
----
-
-## La concurrencia es complejidad accidental — minimizarla es la primera regla
-
-Antes de introducir hilos, ejecutores o cualquier mecanismo de concurrencia, la pregunta es: **¿es realmente necesario aquí?** La concurrencia tiene un costo permanente en comprensión, depuración y mantenimiento. El modelo más seguro es siempre el código secuencial.
-
-Cuando la concurrencia sí es necesaria —operaciones I/O paralelas, procesamiento de múltiples tareas independientes, reactividad de interfaz, aprovechamiento de múltiples núcleos— Java ofrece herramientas de alto nivel que deben preferirse sobre la gestión manual de hilos.
-
----
-
-## No crear hilos directamente con `new Thread()`
-
-`Thread` es un recurso del sistema operativo caro de crear y destruir. Crear hilos manualmente mezcla la lógica de negocio con la gestión del ciclo de vida del hilo, impide reutilizar recursos y dificulta el control de errores.
-
-### Incorrecto — gestión manual de hilos
-
-```java
-// ❌ Hilo manual: sin pool, sin control de errores, sin límite de concurrencia
-public void processReports(List<Report> reports) {
-    for (Report report : reports) {
-        new Thread(() -> generateReport(report)).start();
-    }
-}
-```
-
-### Correcto — delegar la gestión a un ExecutorService
-
-```java
-// ✅ Pool de hilos reutilizable con límite de concurrencia controlado
-ExecutorService executor = Executors.newFixedThreadPool(
-    Runtime.getRuntime().availableProcessors()
-);
-
-public void processReports(List<Report> reports) {
-    List<Future<?>> futures = reports.stream()
-        .map(report -> executor.submit(() -> generateReport(report)))
-        .toList();
-
-    for (Future<?> future : futures) {
-        try {
-            future.get();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new RuntimeException("Processing interrupted", e);
-        } catch (ExecutionException e) {
-            throw new RuntimeException("Report generation failed", e.getCause());
-        }
-    }
-}
-```
-
----
-
-## Elegir el tipo de ExecutorService correcto
-
-No existe un ExecutorService universal. La elección depende de la naturaleza de las tareas.
-
-| Tipo | Cuándo usarlo |
-|---|---|
-| `newFixedThreadPool(n)` | Tareas CPU-intensivas con concurrencia acotada; `n` = número de núcleos |
-| `newCachedThreadPool()` | Tareas I/O cortas y en ráfagas; escala automáticamente — cuidado con explosión de hilos |
-| `newSingleThreadExecutor()` | Garantizar ejecución secuencial sin gestionar un hilo manualmente |
-| `newScheduledThreadPool(n)` | Tareas periódicas o diferidas en el tiempo |
-| `newVirtualThreadPerTaskExecutor()` | Tareas I/O-bound en Java 21+ — ver sección de hilos virtuales |
-
-### Incorrecto — `newCachedThreadPool` para tareas de larga duración
-
-```java
-// ❌ Puede crear miles de hilos si las tareas tardan y siguen llegando
-ExecutorService executor = Executors.newCachedThreadPool();
-```
-
-### Correcto — pool acotado para tareas de larga duración
-
-```java
-// ✅ Máximo de hilos controlado; las tareas excedentes esperan en la cola
-ExecutorService executor = Executors.newFixedThreadPool(
-    Runtime.getRuntime().availableProcessors() * 2
-);
-```
-
----
-
-## Ciclo de vida del ExecutorService — siempre cerrarlo
-
-Un `ExecutorService` que no se cierra mantiene sus hilos vivos indefinidamente, impidiendo que la JVM termine.
-
-### Incorrecto — ExecutorService sin cierre
-
-```java
-// ❌ Los hilos del pool quedan vivos aunque el trabajo termine
-public void runBatch() {
-    ExecutorService executor = Executors.newFixedThreadPool(4);
-    tasks.forEach(executor::submit);
-    // executor nunca se cierra
-}
-```
-
-### Correcto — cierre ordenado con try-with-resources (Java 19+) o shutdown explícito
-
-```java
-// ✅ Java 19+ — ExecutorService implementa AutoCloseable
-try (ExecutorService executor = Executors.newFixedThreadPool(4)) {
-    tasks.forEach(executor::submit);
-} // shutdown() + awaitTermination automáticos al salir del bloque
-
-// ✅ Java 17 y anteriores — cierre explícito con timeout
-ExecutorService executor = Executors.newFixedThreadPool(4);
-try {
-    tasks.forEach(executor::submit);
-} finally {
-    executor.shutdown();
-    try {
-        if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
-            executor.shutdownNow();
-        }
-    } catch (InterruptedException e) {
-        executor.shutdownNow();
-        Thread.currentThread().interrupt();
-    }
-}
-```
-
----
-
-## `CompletableFuture` — composición de tareas asíncronas
-
-`CompletableFuture` permite encadenar, combinar y transformar operaciones asíncronas sin bloquear hilos manualmente. Es la alternativa de alto nivel a `Future.get()` bloqueante.
-
-### Incorrecto — bloquear con `Future.get()` en el hilo llamador
-
-```java
-// ❌ Bloquea el hilo actual esperando el resultado — elimina el beneficio del async
-Future<UserDto> future = executor.submit(() -> fetchUser(userId));
-UserDto user = future.get(); // bloquea aquí
-```
-
-### Correcto — encadenar con `CompletableFuture`
-
-```java
-// ✅ Pipeline asíncrono sin bloquear el hilo llamador
-CompletableFuture.supplyAsync(() -> fetchUser(userId), executor)
-    .thenApply(user -> enrichWithProfile(user))
-    .thenAccept(enrichedUser -> cache.put(enrichedUser.getId(), enrichedUser))
-    .exceptionally(ex -> {
-        log.error("Failed to fetch user: {}", userId, ex);
-        return null;
-    });
-```
-
-### Combinar múltiples futuros
-
-```java
-// ✅ Ejecutar en paralelo y esperar todos los resultados
-CompletableFuture<UserDto> userFuture = CompletableFuture.supplyAsync(() -> fetchUser(userId), executor);
-CompletableFuture<List<Order>> ordersFuture = CompletableFuture.supplyAsync(() -> fetchOrders(userId), executor);
-
-CompletableFuture.allOf(userFuture, ordersFuture).thenRun(() -> {
-    UserDto user = userFuture.join();
-    List<Order> orders = ordersFuture.join();
-    dashboard.render(user, orders);
-});
-
-// ✅ El primero que responda gana (ej. consultar dos réplicas)
-CompletableFuture<Data> result = CompletableFuture.anyOf(replicaA, replicaB)
-    .thenApply(obj -> (Data) obj);
-```
-
-### Siempre especificar el executor en operaciones async
-
-```java
-// ❌ Sin executor usa ForkJoinPool.commonPool() — puede saturar el pool global
-CompletableFuture.supplyAsync(() -> callExternalService());
-
-// ✅ Pool propio con configuración controlada
-CompletableFuture.supplyAsync(() -> callExternalService(), ioExecutor);
-```
-
----
-
-## Sincronización — preferir abstracciones de alto nivel sobre `synchronized`
-
-`synchronized` funciona, pero es opaco: no comunica intención, no tiene timeout, y puede causar deadlocks si se usa descuidadamente. Las clases de `java.util.concurrent` son más expresivas y seguras.
-
-### Incorrecto — `synchronized` para proteger un contador simple
-
-```java
-// ❌ Más verboso y lento que las alternativas
-private int counter = 0;
-
-public synchronized void increment() {
-    counter++;
-}
-```
-
-### Correcto — `AtomicInteger` para operaciones atómicas simples
-
-```java
-// ✅ Sin bloqueos, más rápido, intención clara
-private final AtomicInteger counter = new AtomicInteger(0);
-
-public void increment() {
-    counter.incrementAndGet();
-}
-```
-
-### `ReentrantLock` cuando se necesita control fino
-
-```java
-// ✅ Lock explícito con intento de adquisición con timeout
-private final ReentrantLock lock = new ReentrantLock();
-
-public boolean processIfAvailable(Order order) {
-    if (lock.tryLock(500, TimeUnit.MILLISECONDS)) {
-        try {
-            return processOrder(order);
-        } finally {
-            lock.unlock(); // siempre en finally
-        }
-    }
-    return false;
-}
-```
-
-### Colecciones concurrentes — no usar colecciones sincronizadas manualmente
-
-```java
-// ❌ Collections.synchronizedMap no es seguro en iteración sin sincronización externa
-Map<String, User> users = Collections.synchronizedMap(new HashMap<>());
-
-// ✅ ConcurrentHashMap para acceso concurrente real
-Map<String, User> users = new ConcurrentHashMap<>();
-
-// ✅ CopyOnWriteArrayList cuando la lectura supera ampliamente a la escritura
-List<EventListener> listeners = new CopyOnWriteArrayList<>();
-```
-
----
-
-## Hilos virtuales — Java 21+
-
-Los hilos virtuales (`Virtual Threads`) son hilos ligeros gestionados por la JVM, no por el sistema operativo. Pueden crearse en millones sin agotar los recursos del sistema, lo que los hace ideales para **cargas de trabajo I/O-bound**: llamadas a bases de datos, HTTP, sistemas de archivos, colas de mensajes.
-
-**No son una mejora general**: para tareas CPU-bound, los hilos de plataforma siguen siendo el modelo correcto.
-
-### Cuándo usar hilos virtuales
-
-| Tipo de tarea | Modelo correcto |
-|---|---|
-| I/O-bound (JDBC, HTTP, files, sockets) | Hilos virtuales |
-| CPU-bound (cálculo, procesamiento, cifrado) | Hilos de plataforma con `fixedThreadPool` |
-| Mixta con predominancia I/O | Hilos virtuales |
-
-### Crear hilos virtuales
-
-```java
-// ✅ Un hilo virtual por tarea — reemplaza newCachedThreadPool para I/O
-try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
-    List<Future<Response>> futures = requests.stream()
-        .map(req -> executor.submit(() -> httpClient.send(req)))
-        .toList();
-
-    for (Future<Response> future : futures) {
-        process(future.get());
-    }
-}
-
-// ✅ Hilo virtual individual para una tarea I/O aislada
-Thread.ofVirtual().name("report-generator").start(() -> generateReport(reportId));
-
-// ✅ Factory para integraciones que aceptan ThreadFactory
-ThreadFactory virtualFactory = Thread.ofVirtual().factory();
-```
-
-### Lo que los hilos virtuales no resuelven
-
-```java
-// ❌ Hilos virtuales con código CPU-bound — no hay ganancia; pueden degradar rendimiento
-try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
-    images.forEach(img -> executor.submit(() -> applyHeavyFilter(img))); // CPU-bound
-}
-
-// ✅ CPU-bound sigue necesitando hilos de plataforma acotados
-ExecutorService cpuExecutor = Executors.newFixedThreadPool(
-    Runtime.getRuntime().availableProcessors()
-);
-```
-
-### Pinning — evitar bloquear el carrier thread
-
-Un hilo virtual se "pinea" al hilo de plataforma subyacente (carrier thread) cuando ejecuta código `synchronized` nativo o métodos nativos, anulando su beneficio de escalabilidad.
-
-```java
-// ❌ synchronized pina el carrier thread mientras el hilo virtual espera I/O
-public synchronized String fetchData(String url) {
-    return httpClient.get(url); // I/O dentro de synchronized → pinning
-}
-
-// ✅ ReentrantLock no causa pinning
-private final ReentrantLock lock = new ReentrantLock();
-
-public String fetchData(String url) {
-    String data = httpClient.get(url); // I/O fuera del lock
-    lock.lock();
-    try {
-        return process(data);
-    } finally {
-        lock.unlock();
-    }
-}
-```
-
-### Diagnóstico de pinning en JVM
-
-```bash
-# Detectar eventos de pinning durante tests o ejecución
--Djdk.tracePinnedThreads=full
-```
-
----
-
-## Interrupciones — respetar siempre el protocolo
-
-Ignorar `InterruptedException` rompe la capacidad de cancelar tareas de forma cooperativa. La regla es simple: si se captura `InterruptedException`, restaurar el flag antes de salir.
-
-### Incorrecto — tragar la interrupción
-
-```java
-// ❌ La interrupción se pierde; los llamadores no pueden cancelar esta tarea
-try {
-    Thread.sleep(5000);
-} catch (InterruptedException e) {
-    log.warn("Interrupted"); // flag no restaurado
-}
-```
-
-### Correcto — restaurar el flag de interrupción
-
-```java
-// ✅ El flag se restaura; los llamadores pueden reaccionar
-try {
-    Thread.sleep(5000);
-} catch (InterruptedException e) {
-    Thread.currentThread().interrupt(); // restaurar flag
-    throw new RuntimeException("Task was interrupted", e);
-}
-```
-
----
-
-## Variables compartidas — garantizar visibilidad y atomicidad
-
-### `volatile` — visibilidad sin atomicidad
-
-`volatile` garantiza que los cambios de una variable sean visibles a todos los hilos, pero no hace atómica una operación compuesta como `counter++`.
-
-```java
-// ✅ volatile para un flag de control de ciclo de vida
-private volatile boolean running = true;
-
-public void stop() {
-    running = false; // visible inmediatamente para todos los hilos
-}
-
-// ❌ volatile no hace seguro el incremento compuesto
-private volatile int counter = 0;
-counter++; // no atómico — race condition posible
-
-// ✅ AtomicInteger para operaciones compuestas
-private final AtomicInteger counter = new AtomicInteger(0);
-counter.incrementAndGet();
-```
-
-### Immutabilidad como herramienta de concurrencia
-
-Los objetos inmutables son intrínsecamente seguros para uso concurrente — no necesitan sincronización.
-
-```java
-// ✅ record es inmutable por defecto — compartir entre hilos sin sincronización
-public record Snapshot(Instant timestamp, BigDecimal balance, List<String> tags) {
-    public Snapshot {
-        tags = List.copyOf(tags); // defensa adicional
-    }
-}
-```
-
----
-
-## Señales de violación
-
-| Señal | Descripción |
-|---|---|
-| `new Thread(runnable).start()` fuera de tests o demos | Usar ExecutorService o hilos virtuales |
-| `ExecutorService` sin `shutdown()` o `try-with-resources` | Fuga de hilos — el pool nunca termina |
-| `Future.get()` sin timeout ni manejo de `InterruptedException` | Puede bloquear indefinidamente |
-| `CompletableFuture.supplyAsync` sin executor explícito | Satura el ForkJoinPool global |
-| `synchronized` en un método que hace I/O | Potencial pinning en Java 21+; considerar `ReentrantLock` |
-| `catch (InterruptedException e) { log.warn(...); }` sin restaurar flag | Cancela la capacidad de interrupción cooperativa |
-| `Collections.synchronizedList/Map` iterado sin bloqueo externo | Race condition en iteración — usar colecciones concurrentes |
-| `newVirtualThreadPerTaskExecutor()` para tareas CPU-bound | Los hilos virtuales no aceleran CPU-bound; usar `fixedThreadPool` |
-| `volatile` en variable con operaciones compuestas (`++`, `+=`) | Usar `AtomicInteger`, `AtomicLong` o `AtomicReference` |
-| `parallelStream()` para lógica I/O | Usa el ForkJoinPool global — preferir `CompletableFuture` con executor propio |
