@@ -1,0 +1,269 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    SPOTBUGS INCLUDE FILTER — java-best-practices skill
+    ═══════════════════════════════════════════════════════════════════
+    Solo los patrones declarados aquí son reportados.
+    Complementa Checkstyle (sintaxis) y PMD (semántica estática).
+    SpotBugs aporta lo que ninguno de los dos puede: análisis de
+    bytecode con data flow, concurrencia y null path analysis.
+
+    Jerarquía de prioridades (rank en SpotBugs):
+      rank 1-4   → Scariest  (equivale a P1 crítico)
+      rank 5-9   → Scary     (equivale a P2 alto)
+      rank 10-14 → Troubling (equivale a P3 medio)
+      rank 15-20 → Of concern (equivale a P4 bajo)
+
+    Categorías:
+      CORRECTNESS   → bug que produce resultado incorrecto
+      MT_CORRECTNESS → bug de concurrencia / multi-hilo
+      PERFORMANCE   → degradación de rendimiento
+      BAD_PRACTICE  → mala práctica sin ser bug directo
+      SECURITY      → vulnerabilidad de seguridad
+    ═══════════════════════════════════════════════════════════════════
+-->
+<FindBugsFilter>
+
+    <!-- ══════════════════════════════════════════════════════════════
+         BLOQUE 1 — CONCURRENCIA (MT_CORRECTNESS)
+         ══════════════════════════════════════════════════════════════
+         Esta categoría es exclusiva de SpotBugs.
+         Checkstyle y PMD no pueden detectar estos bugs porque requieren
+         análisis de acceso a campos a través de múltiples métodos.
+    -->
+
+    <!-- IS2_INCONSISTENT_SYNC
+         Un campo es accedido tanto con como sin sincronización.
+         Si un hilo lee sin lock mientras otro escribe con lock → data race.
+         Qué hacer: sincronizar todos los accesos o usar volatile/Atomic*. -->
+    <Match>
+        <Bug pattern="IS2_INCONSISTENT_SYNC"/>
+    </Match>
+
+    <!-- DC_DOUBLECHECK
+         Double-checked locking sin volatile → JMM no garantiza visibilidad.
+         El patrón clásico roto:
+           if (instance == null) {
+               synchronized (this) {
+                   if (instance == null) instance = new X(); // ← roto sin volatile
+               }
+           }
+         Qué hacer: declarar el campo volatile o usar Initialization-on-demand holder. -->
+    <Match>
+        <Bug pattern="DC_DOUBLECHECK"/>
+    </Match>
+
+    <!-- DL_SYNCHRONIZATION_ON_BOOLEAN / DL_SYNCHRONIZATION_ON_BOXED_PRIMITIVE
+         synchronized(myBoolean) o synchronized(myInteger) → los wrappers
+         son cacheados por la JVM; distintos objetos pueden ser el mismo
+         objeto en heap, haciendo el lock completamente inútil.
+         Qué hacer: usar un Object privado dedicado como lock:
+           private final Object lock = new Object(); -->
+    <Match>
+        <Bug pattern="DL_SYNCHRONIZATION_ON_BOOLEAN"/>
+    </Match>
+    <Match>
+        <Bug pattern="DL_SYNCHRONIZATION_ON_BOXED_PRIMITIVE"/>
+    </Match>
+
+    <!-- STCAL_STATIC_CALENDAR_INSTANCE / STCAL_STATIC_SIMPLE_DATE_FORMAT_INSTANCE
+         Calendar y SimpleDateFormat no son thread-safe. Un campo static
+         compartido entre hilos produce corrupción silenciosa de fechas.
+         Qué hacer: usar java.time.DateTimeFormatter (immutable y thread-safe)
+         o instanciar por llamada con ThreadLocal si se necesita el tipo legado. -->
+    <Match>
+        <Bug pattern="STCAL_STATIC_CALENDAR_INSTANCE"/>
+    </Match>
+    <Match>
+        <Bug pattern="STCAL_STATIC_SIMPLE_DATE_FORMAT_INSTANCE"/>
+    </Match>
+
+    <!-- MSF_MUTABLE_SERVLET_FIELD
+         Campo de instancia mutable en un Servlet/Controller.
+         Los Servlets son singletons: un campo mutable compartido entre
+         requests es una race condition garantizada.
+         Qué hacer: no usar campos de instancia mutables en Controllers;
+         usar variables locales o pasar el estado por parámetros. -->
+    <Match>
+        <Bug pattern="MSF_MUTABLE_SERVLET_FIELD"/>
+    </Match>
+
+
+    <!-- ══════════════════════════════════════════════════════════════
+         BLOQUE 2 — NULL POINTER (CORRECTNESS)
+         ══════════════════════════════════════════════════════════════
+         PMD detecta NullAssignment y EqualsNull (análisis sintáctico).
+         SpotBugs añade análisis de flujo de datos a través del bytecode:
+         sabe que una variable ES null en un path específico de ejecución,
+         no solo que podría serlo.
+    -->
+
+    <!-- NP_NULL_ON_SOME_PATH
+         En al menos un camino de ejecución, la variable es null cuando
+         se dereferencia. Data flow analysis sobre bytecode.
+         Qué hacer: agregar null check o usar Optional. -->
+    <Match>
+        <Bug pattern="NP_NULL_ON_SOME_PATH"/>
+    </Match>
+
+    <!-- NP_NULL_ON_SOME_PATH_EXCEPTION
+         Variante: la variable puede ser null si se lanza una excepción
+         en una rama previa. Muy común con getters encadenados. -->
+    <Match>
+        <Bug pattern="NP_NULL_ON_SOME_PATH_EXCEPTION"/>
+    </Match>
+
+    <!-- NP_NULL_PARAM_DEREF
+         Se pasa null explícitamente a un método que lo dereferencia
+         sin null check. SpotBugs traza el valor hasta el punto de uso. -->
+    <Match>
+        <Bug pattern="NP_NULL_PARAM_DEREF"/>
+    </Match>
+
+    <!-- NP_ALWAYS_NULL
+         La variable ES siempre null en el punto de uso — no "podría ser",
+         es definitivamente null. Bug garantizado. -->
+    <Match>
+        <Bug pattern="NP_ALWAYS_NULL"/>
+    </Match>
+
+
+    <!-- ══════════════════════════════════════════════════════════════
+         BLOQUE 3 — CORRECTNESS
+         ══════════════════════════════════════════════════════════════
+         Bugs de lógica que el compilador no atrapa y que PMD/Checkstyle
+         no pueden detectar sin resolución de tipos por bytecode.
+    -->
+
+    <!-- EC_UNRELATED_TYPES
+         equals() llamado entre dos tipos sin relación de herencia.
+         Ejemplo: stringList.contains(myInteger) → siempre false.
+         PMD detecta EqualsNull pero no este caso más general. -->
+    <Match>
+        <Bug pattern="EC_UNRELATED_TYPES"/>
+    </Match>
+
+    <!-- RV_RETURN_VALUE_IGNORED_BAD_PRACTICE
+         El valor de retorno de un método crítico es ignorado.
+         Ejemplos: File.delete(), File.mkdir(), iterator.hasNext() sin usar.
+         No es lo mismo que UselessOperationOnImmutable de PMD:
+         aquí el método tiene side effects pero su resultado importa. -->
+    <Match>
+        <Bug pattern="RV_RETURN_VALUE_IGNORED_BAD_PRACTICE"/>
+    </Match>
+
+    <!-- BC_IMPOSSIBLE_CAST
+         Un cast que el análisis de bytecode determina que siempre
+         lanzará ClassCastException. Bug garantizado en runtime. -->
+    <Match>
+        <Bug pattern="BC_IMPOSSIBLE_CAST"/>
+    </Match>
+
+    <!-- DMI_COLLECTIONS_SHOULD_NOT_CONTAIN_THEMSELVES
+         collection.contains(collection) → comportamiento indefinido
+         o bucle infinito en algunas implementaciones. -->
+    <Match>
+        <Bug pattern="DMI_COLLECTIONS_SHOULD_NOT_CONTAIN_THEMSELVES"/>
+    </Match>
+
+    <!-- DMI_INVOKING_TOSTRING_ON_ARRAY
+         array.toString() no produce la representación esperada —
+         produce algo como [Ljava.lang.String; @1b6d3586.
+         Qué hacer: usar Arrays.toString(array). -->
+    <Match>
+        <Bug pattern="DMI_INVOKING_TOSTRING_ON_ARRAY"/>
+    </Match>
+
+
+    <!-- ══════════════════════════════════════════════════════════════
+         BLOQUE 4 — SEGURIDAD (SECURITY)
+         ══════════════════════════════════════════════════════════════
+         Cobertura básica de seguridad. Para análisis completo de
+         seguridad agregar el plugin FindSecBugs.
+    -->
+
+    <!-- HRS_REQUEST_PARAMETER_TO_HTTP_HEADER
+         Valor de request HTTP usado directamente en un header de respuesta
+         sin sanitizar → HTTP Response Splitting / Header Injection. -->
+    <Match>
+        <Bug pattern="HRS_REQUEST_PARAMETER_TO_HTTP_HEADER"/>
+    </Match>
+
+    <!-- PT_RELATIVE_PATH_TRAVERSAL
+         Path construido con input del usuario sin validar → path traversal.
+         Qué hacer: usar Path.normalize() y verificar que el path resultante
+         esté dentro del directorio esperado. -->
+    <Match>
+        <Bug pattern="PT_RELATIVE_PATH_TRAVERSAL"/>
+    </Match>
+
+    <!-- DMI_CONSTANT_DB_PASSWORD / DMI_EMPTY_DB_PASSWORD
+         Contraseña de BD hardcodeada o vacía en el código fuente.
+         Qué hacer: usar variables de entorno o un vault de secretos. -->
+    <Match>
+        <Bug pattern="DMI_CONSTANT_DB_PASSWORD"/>
+    </Match>
+    <Match>
+        <Bug pattern="DMI_EMPTY_DB_PASSWORD"/>
+    </Match>
+
+
+    <!-- ══════════════════════════════════════════════════════════════
+         BLOQUE 5 — PERFORMANCE
+         ══════════════════════════════════════════════════════════════
+         Complementa InefficientStringBuffering y UseStringBufferForStringAppends
+         de PMD. SpotBugs trabaja sobre bytecode: detecta la concatenación
+         real de String (operación INVOKEVIRTUAL sobre StringBuilder interno)
+         con certeza de tipo, no con análisis sintáctico aproximado.
+    -->
+
+    <!-- SBSC_USE_STRINGBUFFER_CONCATENATION
+         Concatenación de String con + dentro de un loop — confirmado
+         a nivel de bytecode. Más preciso que PMD porque distingue con
+         certeza si los operandos son String o tipos numéricos. -->
+    <Match>
+        <Bug pattern="SBSC_USE_STRINGBUFFER_CONCATENATION"/>
+    </Match>
+
+    <!-- SS_SHOULD_BE_STATIC
+         Campo de instancia que podría ser static: nunca cambia y
+         es el mismo valor para todas las instancias.
+         Reduce el footprint de memoria en clases muy instanciadas. -->
+    <Match>
+        <Bug pattern="SS_SHOULD_BE_STATIC"/>
+    </Match>
+
+
+    <!-- ══════════════════════════════════════════════════════════════
+         BLOQUE 6 — BAD PRACTICE
+         ══════════════════════════════════════════════════════════════
+    -->
+
+    <!-- SE_NO_SERIALVERSIONUID
+         Clase Serializable sin serialVersionUID declarado.
+         Si el compilador cambia la clase, la serialVersionUID generada
+         automáticamente cambia → InvalidClassException al deserializar
+         objetos persistidos anteriormente.
+         Qué hacer: declarar private static final long serialVersionUID = 1L; -->
+    <Match>
+        <Bug pattern="SE_NO_SERIALVERSIONUID"/>
+    </Match>
+
+    <!-- EQ_COMPARETO_USE_OBJECT_EQUALS
+         compareTo() implementado pero equals() no sobreescrito.
+         Viola el contrato: si a.compareTo(b)==0 debería implicar a.equals(b).
+         Checkstyle ya tiene EqualsHashCode; este caso es el trío que se olvida con frecuencia. -->
+    <Match>
+        <Bug pattern="EQ_COMPARETO_USE_OBJECT_EQUALS" />
+    </Match>
+
+    <!-- BC_UNCONFIRMED_CAST / BC_UNCONFIRMED_CAST_OF_RETURN_VALUE
+         Casteos que no pueden ser verificados por el sistema de tipos.
+         Especialmente útil para detectar (ID) casting de tipos desconocidos. -->
+    <Match>
+        <Bug pattern="BC_UNCONFIRMED_CAST" />
+    </Match>
+    <Match>
+        <Bug pattern="BC_UNCONFIRMED_CAST_OF_RETURN_VALUE" />
+    </Match>
+
+</FindBugsFilter>

@@ -5,10 +5,12 @@ description: >
   de consola hasta aplicaciones de escritorio, librerías o sistemas distribuidos.
   Usa esta skill siempre que el usuario escriba, revise, refactorice o diseñe código
   Java — incluso si no lo pide explícitamente. Cubre principios SOLID, Clean Code,
-  DRY, KISS, YAGNI, composición, Ley de Demeter, Early Return y Fail Fast. Actívala
-  ante cualquier clase, método, interfaz o entidad en Java, independientemente del
-  tamaño o framework del proyecto.
-compatibility: Java 17+, framework-agnóstico
+  DRY, KISS, YAGNI, composición, Ley de Demeter, Early Return y Fail Fast, tipado
+  explícito, concurrencia (incluyendo hilos virtuales) y el stack de verificación
+  automática de Maven (Checkstyle, PMD, SpotBugs, formatter, orden de imports).
+  Actívala ante cualquier clase, método, interfaz o entidad en Java, independientemente
+  del tamaño o framework del proyecto.
+compatibility: Java 17+ (Java 21+ para hilos virtuales), framework-agnóstico
 ---
 
 # Java Best Practices — Orquestador
@@ -41,6 +43,7 @@ una API con 200 clases.
 | Convenciones de nomenclatura estándar de Java — PascalCase, camelCase, UPPER_SNAKE_CASE | `rule/java-naming-conventions.md` |
 | Importaciones explícitas en cabecera; prohibidos FQN inline y wildcard imports | `rule/java-imports.md` |
 | Nunca usar Raw Types (`List` → `List<T>`); regla PECS para comodines | `rule/java-generics.md` |
+| Prohibido `var`; tipado explícito siempre, sin excepción | `rule/typing-no-var.md` |
 | Sin comentarios `//` en cuerpo de métodos; Javadoc solo donde aporte contrato | `rule/java-comments.md` |
 | `System.out.println` prohibido; usar SLF4J/Log4j con niveles y parametrización | `rule/java-logging.md` |
 | DTOs con `record`; validaciones con Jakarta Validation cuando el proyecto lo requiera | `rule/java-dto-records.md` |
@@ -90,6 +93,9 @@ Además de lo anterior:
 | Depender de abstracciones, no de concretos (DIP) | `rule/solid-dip.md` |
 | Interfaces mínimas y cohesivas (ISP) | `rule/solid-isp.md` |
 | Sustitución sin sorpresas (LSP) | `rule/solid-lsp.md` |
+| Concurrencia con `ExecutorService`/`CompletableFuture`/hilos virtuales, solo cuando el problema lo exige | `rule/java-concurrency.md` |
+| `Supplier`/`Consumer`/`Predicate`/`Function` para diferir o componer comportamiento | `rule/java-functional-design.md` |
+| Stack de verificación automática — Checkstyle, PMD, SpotBugs, formatter, orden de imports | `rule/java-static-analysis.md` |
 
 ### Proyecto grande (30+ clases)
 
@@ -101,6 +107,25 @@ Además de todo lo anterior, aplicar con rigor:
 - **OCP en casos de uso**: nuevas reglas de negocio = nuevas clases, no modificaciones a las existentes
 - **LSP en jerarquías de dominio**: si hay herencia, respetar contratos sin sorpresas
 - **Ley de Demeter**: nunca `order.getCustomer().getAddress().getCountry()` en una clase de orquestación; delegar en métodos del dominio
+
+---
+
+## Verificación automatizada — Maven (Checkstyle, PMD, SpotBugs, formatter, imports)
+
+A partir de proyecto mediano, esta skill no depende solo de que el agente recuerde las reglas: incluye un stack de 5 plugins Maven que las aplica mecánicamente. Dos de ellos autocorrigen (`impsort-maven-plugin`, `formatter-maven-plugin`); tres solo verifican y rompen el build (`maven-checkstyle-plugin`, `maven-pmd-plugin`, `spotbugs-maven-plugin`). El detalle completo, incluyendo qué regla de esta skill refuerza cada verificación puntual, está en `rule/java-static-analysis.md`.
+
+Los archivos de configuración de referencia — listos para copiar a un proyecto real — viven en `config/`:
+
+```
+config/
+├── pom-plugins-snippet.xml     → bloque <build><plugins> completo, en el orden correcto
+├── checkstyle.xml              → sintaxis y convenciones
+├── checkstyle-suppressions.xml → supresiones justificadas
+├── pmd-ruleset.xml             → diseño y semántica estática, por prioridad
+├── spotbugs-include.xml        → lista blanca de patrones bytecode/dataflow
+├── spotbugs-exclude.xml        → falsos positivos conocidos (Lombok, JPA, tests)
+└── eclipse-formatter.xml       → perfil de formato (tabs, 120 columnas, llaves K&R)
+```
 
 ---
 
@@ -130,6 +155,9 @@ Antes de entregar cualquier fragmento de código Java, verificar:
 - [ ] ¿Se usa `new ConcreteClass()` donde debería haber inyección?
 - [ ] ¿La interfaz agrupa operaciones de dominios distintos?
 - [ ] ¿Hay herencia donde la composición sería más adecuada?
+- [ ] ¿Se crean hilos con `new Thread()` en vez de `ExecutorService` o hilos virtuales?
+- [ ] ¿Hay una interfaz funcional (`Supplier`, `Consumer`, `Predicate`, `Function`) donde un método ordinario sería más claro?
+- [ ] Si el proyecto usa Maven — ¿están configurados `impsort-maven-plugin`, `formatter-maven-plugin`, Checkstyle, PMD y SpotBugs? (`rule/java-static-analysis.md`, assets en `config/`)
 
 ---
 
@@ -157,9 +185,11 @@ rule/
 ├── java-code-language.md                  → Todo el código en inglés; literales al usuario según idioma del producto
 ├── java-collections.md                    → Elegir la colección correcta, inmutabilidad, encapsulamiento
 ├── java-comments.md                       → Sin // en métodos; Javadoc solo donde aporte contrato real
+├── java-concurrency.md                    → ExecutorService, CompletableFuture, hilos virtuales (Java 21+)
 ├── java-datetime.md                       → java.time.*, prohibir Date/Calendar, LocalDate/Instant
 ├── java-dto-records.md                    → DTOs con record, validaciones Jakarta, grupos, validadores propios
 ├── java-exceptions.md                     → Checked vs unchecked, excepciones de dominio, antipatrones
+├── java-functional-design.md              → Supplier/Consumer/Predicate/Function, lazy evaluation
 ├── java-generics.md                       → Raw Types y ClassCastException, comodines, regla PECS
 ├── java-immutability.md                   → final, record, objetos de valor, colecciones inmutables
 ├── java-imports.md                        → Prohibir FQN inline y wildcard imports; importaciones explícitas ordenadas
@@ -169,11 +199,15 @@ rule/
 ├── java-object-methods.md                 → equals/hashCode juntos, == vs .equals(), toString, Comparable
 ├── java-project-structure.md              → Paquetes por concepto, 3 niveles de escala, carpeta shared
 ├── java-resources.md                      → try-with-resources, AutoCloseable, fugas de conexiones
+├── java-static-analysis.md                → Checkstyle, PMD, SpotBugs, formatter e impsort — stack completo de Maven
 ├── java-streams-and-lambdas.md            → Streams vs bucles, lambdas expresivas, Optional en streams
 ├── java-strings.md                        → StringBuilder en bucles, Stringly Typed, text blocks
 ├── java-ternary-operator.md               → Ternario para decisiones simples; prohibir ternarios anidados
-└── java-visibility.md                     → private por defecto, package-private, protected, public
+├── java-visibility.md                     → private por defecto, package-private, protected, public
+└── typing-no-var.md                       → Prohibido var; tipado explícito siempre
 ```
+
+Además, `config/` contiene los archivos de configuración de referencia (Checkstyle, PMD, SpotBugs, formatter, snippet de `pom.xml`) documentados en `rule/java-static-analysis.md`.
 
 ---
 

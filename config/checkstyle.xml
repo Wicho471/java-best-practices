@@ -1,0 +1,140 @@
+<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC
+    "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
+    "https://checkstyle.org/dtds/configuration_1_3.dtd">
+
+<module name="Checker">
+
+    <property name="severity" value="error" />
+    <property name="fileExtensions" value="java" />
+
+    <module name="NewlineAtEndOfFile" />
+
+    <module name="SuppressionFilter">
+        <property name="file" value="src/main/resources/verification/checkstyle-suppressions.xml" />
+    </module>
+
+    <module name="TreeWalker">
+
+        <module name="PackageName">
+            <property name="format" value="^[a-z]+(\.[a-z][a-z0-9]*)*$" />
+        </module>
+
+        <module name="TypeName" />
+        <module name="MethodName" />
+        <module name="ParameterName" />
+        <module name="LocalVariableName" />
+        <module name="MemberName" />
+
+        <module name="ConstantName">
+            <property name="format" value="^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$" />
+        </module>
+
+        <module name="AvoidStarImport" />
+        <module name="RedundantImport" />
+        <module name="UnusedImports" />
+
+        <module name="ImportOrder">
+            <property name="severity" value="warning" />
+            <property name="groups" value="java,javax,jakarta,org,com" />
+            <property name="separated" value="true" />
+            <property name="option" value="top" />
+        </module>
+
+        <module name="IllegalImport">
+            <property name="illegalPkgs" value="java.util.Date, java.util.Calendar, java.text.SimpleDateFormat, java.text.DateFormat, java.text.ParseException, sun, com.sun" />
+            <property name="illegalClasses" value="java.util.Vector, java.util.Hashtable, java.util.Stack, java.util.StringTokenizer, java.io.File, java.util.Observable, java.lang.Thread, java.lang.ThreadGroup, java.util.Timer, java.util.TimerTask" />
+        </module>
+
+        <module name="RegexpSinglelineJava">
+            <property name="format" value="^(?!\s*(import|package)).*\b([a-z][a-z0-9]*\.)+[A-Z][a-zA-Z0-9]*\b" />
+            <property name="message" value="Evite el uso de FQN (Fully Qualified Name). Use imports en su lugar, incluso en anotaciones." />
+            <property name="ignoreComments" value="true" />
+        </module>
+
+        <module name="SuppressionCommentFilter">
+            <property name="offCommentFormat" value="CHECKSTYLE:OFF: ([\w|]+)" />
+            <property name="onCommentFormat" value="CHECKSTYLE:ON" />
+            <property name="checkFormat" value="$1" />
+        </module>
+
+        <module name="VisibilityModifier">
+            <property name="packageAllowed" value="false" />
+            <property name="protectedAllowed" value="true" />
+        </module>
+
+        <module name="ModifierOrder" />
+        <module name="RedundantModifier" />
+
+        <module name="LeftCurly" />
+        <module name="RightCurly" />
+        <module name="NeedBraces" />
+
+        <module name="WhitespaceAround" />
+        <module name="WhitespaceAfter" />
+        <module name="NoWhitespaceBefore" />
+
+        <module name="EqualsHashCode" />
+        <module name="CovariantEquals" />
+
+        <module name="EmptyCatchBlock">
+            <property name="exceptionVariableName" value="ignored|expected" />
+        </module>
+
+        <module name="IllegalCatch">
+            <property name="illegalClassNames" value="java.lang.Error, java.lang.Throwable" />
+        </module>
+
+        <module name="SimplifyBooleanExpression" />
+        <module name="SimplifyBooleanReturn" />
+        <module name="OneStatementPerLine" />
+        <module name="FallThrough" />
+        <module name="MultipleVariableDeclarations" />
+        <module name="HideUtilityClassConstructor" />
+
+        <module name="IllegalInstantiation">
+            <property name="classes" value="java.lang.Boolean, java.lang.Integer, java.lang.Long, java.lang.Double" />
+        </module>
+
+        <module name="CyclomaticComplexity">
+            <property name="max" value="10" />
+        </module>
+
+        <module name="MethodLength">
+            <property name="max" value="40" />
+            <property name="countEmpty" value="false" />
+        </module>
+
+        <module name="NestedTryDepth">
+            <property name="max" value="1" />
+        </module>
+
+        <module name="NestedIfDepth">
+            <property name="max" value="3" />
+        </module>
+
+        <module name="UpperEll" />
+        <module name="ArrayTypeStyle" />
+
+        <module name="FinalLocalVariable">
+            <property name="severity" value="warning" />
+        </module>
+
+        <module name="StringLiteralEquality" />
+        <module name="InnerAssignment" />
+        <module name="EmptyStatement" />
+        <module name="DefaultComesLast" />
+        <module name="DeclarationOrder" />
+
+        <!-- Detect explicit casts to generic type parameters like (ID) or (T) -->
+        <module name="RegexpSinglelineJava">
+            <property name="format" value="\([A-Z][A-Z0-9]*\)\s+[a-z][a-zA-Z0-9]*" />
+            <property name="message" value="Evite casteos directos a tipos genéricos. Use métodos de conversión o tipos seguros." />
+            <property name="ignoreComments" value="true" />
+        </module>
+
+        <module name="UnnecessaryParentheses" />
+
+    </module>
+
+</module>

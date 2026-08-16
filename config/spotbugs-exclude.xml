@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    SPOTBUGS EXCLUDE FILTER — java-best-practices skill
+    ═══════════════════════════════════════════════════════════════════
+    Suprime falsos positivos conocidos en proyectos Java con:
+      · Lombok    (genera equals/hashCode que SpotBugs no reconoce como
+                    tal porque no ve el bytecode generado en fuente)
+      · JPA/Hibernate  (entidades necesitan constructor vacío y campos mutables)
+      · Spring    (@Autowired campos aparecen "no leídos" para SpotBugs)
+      · Tests     (algunas reglas no aplican en contexto de test)
+
+    Ajusta los paquetes en los patrones Class name="~..." a la convención
+    de paquetes real del proyecto (entity/model/domain, dto/request/response, etc).
+    ═══════════════════════════════════════════════════════════════════
+-->
+<FindBugsFilter>
+
+    <!-- Entidades JPA: campos mutables son intencionales.
+         SpotBugs reporta MSF_MUTABLE_SERVLET_FIELD y SS_SHOULD_BE_STATIC
+         en entidades porque no entiende el ciclo de vida de JPA. -->
+    <Match>
+        <Class name="~.*\.(entity|model|domain)\..*"/>
+        <Bug category="PERFORMANCE"/>
+    </Match>
+
+    <!-- DTOs y Records: Lombok genera equals/hashCode correctamente.
+         SpotBugs no ve el código generado por Lombok y reporta
+         EQ_* y HE_* incorrectamente. -->
+    <Match>
+        <Class name="~.*\.(dto|request|response)\..*"/>
+        <Bug category="CORRECTNESS"/>
+    </Match>
+
+    <!-- Clases de test: NP y serialización no aplican en tests. -->
+    <Match>
+        <Class name="~.*Test"/>
+        <Bug category="CORRECTNESS"/>
+    </Match>
+    <Match>
+        <Class name="~.*IT"/>
+        <Bug category="CORRECTNESS"/>
+    </Match>
+
+    <!-- SE_NO_SERIALVERSIONUID en excepciones propias del proyecto.
+         Las excepciones rara vez se serializan; el boilerplate del
+         serialVersionUID agrega ruido sin valor real en este contexto. -->
+    <Match>
+        <Class name="~.*Exception"/>
+        <Bug pattern="SE_NO_SERIALVERSIONUID"/>
+    </Match>
+
+</FindBugsFilter>

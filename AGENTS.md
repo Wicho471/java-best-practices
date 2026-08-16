@@ -383,973 +383,6 @@ Los comentarios sí son apropiados para:
 ---
 
 ---
-title: design-single-responsibility
-impact: HIGH
-tags: diseño, srp, responsabilidad, clean-code, arquitectura
----
-
-## Una clase, una razón para cambiar
-
-Cada clase y cada método debe tener **una única responsabilidad**. Si puedes describir lo que hace una clase usando la palabra "y", hay dos responsabilidades mezcladas que deben separarse.
-
-Esta regla aplica en cualquier contexto: desde un programa de consola escolar hasta una API REST con múltiples capas.
-
-### Señales de violación
-
-| Señal | Ejemplo problemático |
-|---|---|
-| Nombre con "And", "Or", "Manager", "Helper" | `ValidatorAndSender`, `DataManagerHelper` |
-| Clase con más de ~150 líneas de lógica real | `UserProcessor` con 300 líneas |
-| Un método que calcula **y** guarda **y** notifica | `processAndSaveAndNotify()` |
-| Un bloque `try-catch` que atrapa errores de dominios distintos | Parseo + escritura en archivo en el mismo `catch` |
-| Múltiples imports de capas incompatibles en la misma clase | Un servicio que importa `Scanner` y `FileWriter` |
-
----
-
-### Incorrecto — clase que mezcla responsabilidades
-
-```java
-public class StudentProcessor {
-
-    /**
-     * Procesa al estudiante: valida, calcula promedio y lo imprime.
-     */
-    public void process(String name, int[] grades) {
-        if (name == null || name.isBlank()) {
-            System.out.println("Nombre inválido");
-            return;
-        }
-
-        int sum = 0;
-        for (int g : grades) {
-            sum += g;
-        }
-        double average = (double) sum / grades.length;
-
-        System.out.println("Estudiante: " + name + " | Promedio: " + average);
-    }
-}
-```
-
-Esta clase valida datos, calcula el promedio e imprime el resultado. Tres responsabilidades en una sola clase.
-
----
-
-### Correcto — una responsabilidad por clase
-
-```java
-/**
- * Valida que los datos de un estudiante sean aceptables antes de procesarlos.
- */
-public class StudentValidator {
-
-    /**
-     * Verifica que el nombre no sea nulo ni vacío.
-     *
-     * @param name nombre del estudiante
-     * @return {@code true} si el nombre es válido
-     */
-    public boolean isValidName(String name) {
-        return name != null && !name.isBlank();
-    }
-}
-
-/**
- * Realiza cálculos académicos sobre las calificaciones de un estudiante.
- */
-public class GradeCalculator {
-
-    /**
-     * Calcula el promedio de un arreglo de calificaciones.
-     *
-     * @param grades arreglo de calificaciones enteras
-     * @return promedio como valor decimal
-     */
-    public double calculateAverage(int[] grades) {
-        int sum = 0;
-        for (int g : grades) {
-            sum += g;
-        }
-        return (double) sum / grades.length;
-    }
-}
-
-/**
- * Presenta la información de un estudiante en la salida estándar.
- */
-public class StudentPrinter {
-
-    /**
-     * Imprime el nombre y promedio del estudiante.
-     *
-     * @param name    nombre del estudiante
-     * @param average promedio calculado
-     */
-    public void print(String name, double average) {
-        System.out.println("Estudiante: " + name + " | Promedio: " + average);
-    }
-}
-```
-
-Ahora cada clase tiene una sola razón para cambiar: si cambia el formato de salida, solo se toca `StudentPrinter`. Si cambia la fórmula de promedio, solo se toca `GradeCalculator`.
-
----
-
-### Cómo nombrar según responsabilidad única
-
-El nombre de la clase debe completar esta frase sin usar "y" ni "o":
-
-> *"Esta clase es responsable de ___."*
-
-| Nombre problemático | División sugerida |
-|---|---|
-| `UserValidatorSender` | `UserValidator` + `NotificationSender` |
-| `ReportBuilderExporter` | `ReportBuilder` + `ReportExporter` |
-| `FileReaderProcessor` | `FileReader` + `DataProcessor` |
-| `OrderCalculatorPersistor` | `OrderCalculator` + `OrderRepository` |
-
----
-
-### Correcto — método que orquesta sin implementar
-
-Cuando un método coordina pasos, debe delegar cada paso a un colaborador. No implementa y orquesta al mismo tiempo:
-
-```java
-/**
- * Orquesta el flujo completo de registro de un estudiante.
- */
-public class StudentRegistrationFlow {
-
-    private final StudentValidator validator;
-    private final GradeCalculator calculator;
-    private final StudentPrinter printer;
-
-    /**
-     * Ejecuta el flujo de registro: valida, calcula e imprime.
-     *
-     * @param name   nombre del estudiante
-     * @param grades calificaciones del estudiante
-     */
-    public void register(String name, int[] grades) {
-        if (!validator.isValidName(name)) {
-            System.out.println("Nombre inválido");
-            return;
-        }
-        double average = calculator.calculateAverage(grades);
-        printer.print(name, average);
-    }
-}
-```
-
-El método `register` solo conoce el flujo, no la implementación de ningún paso.
-
----
-
----
-title: design-early-return
-impact: HIGH
-tags: diseño, early-return, guard-clause, fail-fast, legibilidad
----
-
-## Falla rápido y retorna temprano
-
-Estas dos ideas son la misma estrategia aplicada en distintos contextos:
-
-- **Fail Fast**: si una condición es inválida, detén la ejecución de inmediato y de forma visible. No dejes que el error viaje silencioso hasta manifestarse como un `NullPointerException` o un resultado incorrecto cien líneas después.
-- **Early Return**: aplica Fail Fast mediante cláusulas de guarda al inicio del método. Valida las precondiciones primero, retorna o lanza de inmediato si no se cumplen, y deja que el camino principal del método corra sin anidación.
-
-Juntas eliminan la anidación defensiva y hacen que los errores sean detectables en el punto exacto donde ocurren.
-
----
-
-### Incorrecto — anidación profunda en lugar de guardas
-
-```java
-/**
- * Calcula el descuento aplicable a un precio dado.
- *
- * @param price    precio base
- * @param customer cliente que realiza la compra
- * @return precio con descuento aplicado
- */
-public double applyDiscount(double price, Customer customer) {
-    if (price > 0) {
-        if (customer != null) {
-            if (customer.isActive()) {
-                if (customer.getMembershipYears() >= 2) {
-                    return price * 0.85;
-                } else {
-                    return price * 0.95;
-                }
-            } else {
-                return price;
-            }
-        } else {
-            return price;
-        }
-    } else {
-        return 0;
-    }
-}
-```
-
-Cuatro niveles de anidación para lógica que puede leerse de forma plana. El camino feliz está enterrado en el centro.
-
----
-
-### Correcto — guardas al inicio, camino principal sin anidación
-
-```java
-/**
- * Calcula el descuento aplicable a un precio dado.
- *
- * @param price    precio base; si es cero o negativo, retorna 0
- * @param customer cliente que realiza la compra; si es nulo o inactivo, no aplica descuento
- * @return precio con descuento aplicado
- */
-public double applyDiscount(double price, Customer customer) {
-    if (price <= 0)                              return 0;
-    if (customer == null || !customer.isActive()) return price;
-    if (customer.getMembershipYears() >= 2)      return price * 0.85;
-    return price * 0.95;
-}
-```
-
-Las guardas descartan los casos inválidos primero. El lector llega al camino principal sin haber acumulado contexto de condiciones anteriores.
-
----
-
-### Incorrecto — validación tardía que llega demasiado tarde
-
-```java
-/**
- * Registra un producto en el inventario.
- *
- * @param product producto a registrar
- */
-public void registerProduct(Product product) {
-    String code       = generateCode(product.getName());     // NullPointerException aquí
-    double taxedPrice = product.getPrice() * 1.16;
-    String category   = resolveCategory(product.getType());
-
-    if (product == null) {
-        System.out.println("Producto nulo");
-    } else {
-        inventory.add(new ProductEntry(code, taxedPrice, category));
-    }
-}
-```
-
-La validación del nulo llega después de tres operaciones que ya habrían lanzado `NullPointerException`. El programa falla de forma oscura antes de llegar al `if`.
-
----
-
-### Correcto — Fail Fast: la validación ocurre antes de cualquier operación
-
-```java
-/**
- * Registra un producto en el inventario.
- *
- * @param product producto a registrar
- */
-public void registerProduct(Product product) {
-    if (product == null) {
-        System.out.println("Producto nulo, registro cancelado");
-        return;
-    }
-
-    String code       = generateCode(product.getName());
-    double taxedPrice = product.getPrice() * 1.16;
-    String category   = resolveCategory(product.getType());
-
-    inventory.add(new ProductEntry(code, taxedPrice, category));
-}
-```
-
----
-
-### Fail Fast con excepción cuando el argumento nulo es un bug
-
-Retornar silenciosamente solo es correcto cuando un valor ausente es un caso legítimo de negocio. Cuando un nulo indica un error de programación —nunca debería llegar nulo aquí— la forma correcta es lanzar de inmediato con `Objects.requireNonNull()`:
-
-```java
-/**
- * Transfiere saldo entre dos cuentas.
- *
- * @param origin      cuenta de origen
- * @param destination cuenta de destino
- * @param amount      monto a transferir
- * @throws NullPointerException     si alguna cuenta es nula
- * @throws IllegalArgumentException si el monto no es positivo
- */
-public void transfer(Account origin, Account destination, double amount) {
-    Objects.requireNonNull(origin,      "La cuenta de origen no puede ser nula");
-    Objects.requireNonNull(destination, "La cuenta de destino no puede ser nula");
-    if (amount <= 0) throw new IllegalArgumentException("El monto debe ser positivo: " + amount);
-
-    origin.debit(amount);
-    destination.credit(amount);
-}
-```
-
-| Situación | Técnica correcta |
-|---|---|
-| Valor ausente es un caso de negocio válido | `return` o `return valorPorDefecto` |
-| Argumento nulo indica un bug del llamador | `Objects.requireNonNull()` |
-| Precondición de negocio violada | `throw new IllegalArgumentException(...)` |
-| Método `void` con condición que cancela la operación | `return;` sin valor |
-
----
-
-### Incorrecto — `else` redundante tras `return`
-
-```java
-/**
- * Devuelve el nivel académico de una calificación.
- *
- * @param grade calificación numérica de 0 a 10
- * @return descripción del nivel
- */
-public String getGradeLevel(int grade) {
-    if (grade >= 9) {
-        return "Excelente";
-    } else {
-        if (grade >= 7) {
-            return "Aprobado";
-        } else {
-            return "Reprobado";
-        }
-    }
-}
-```
-
-Cuando un bloque `if` termina en `return`, el `else` es ruido. Añade sangría sin aportar información nueva.
-
----
-
-### Correcto — sin `else` tras `return`
-
-```java
-/**
- * Devuelve el nivel académico de una calificación.
- *
- * @param grade calificación numérica de 0 a 10
- * @return descripción del nivel
- */
-public String getGradeLevel(int grade) {
-    if (grade >= 9) return "Excelente";
-    if (grade >= 7) return "Aprobado";
-    return "Reprobado";
-}
-```
-
----
-
-### Optional como alternativa a nulos en valores de retorno
-
-Cuando un método puede no encontrar un resultado (no es un error, sino un caso válido), `Optional<T>` expresa esa posibilidad de forma explícita en la firma, eliminando la necesidad de documentar y verificar nulos manualmente.
-
-```java
-// ❌ El llamador puede olvidar verificar el nulo
-public User findByEmail(String email) {
-    // retorna null si no existe
-}
-
-// ✅ El contrato es explícito: puede o no haber un usuario
-public Optional<User> findByEmail(String email) {
-    return users.stream()
-                .filter(u -> u.getEmail().equals(email))
-                .findFirst();
-}
-
-// Uso correcto de Optional — sin get() directo
-findByEmail("ana@example.com")
-    .ifPresent(user -> notificationSender.send(user, "Bienvenida"));
-```
-
-> **Regla**: usar `Optional` solo en valores de retorno. No como parámetro de método ni como campo de clase.
-
----
-
----
-title: design-dry
-impact: HIGH
-tags: dry, duplicacion, reutilizacion, mantenibilidad, diseño
----
-
-## Cada pieza de lógica debe existir en un único lugar
-
-DRY (*Don't Repeat Yourself*) establece que cualquier conocimiento o lógica del sistema debe tener una sola representación. Cuando la misma lógica aparece en dos lugares, cualquier cambio en esa lógica exige modificar ambos. Cuando aparece en diez, se garantiza que alguno quedará desactualizado.
-
-DRY no es solo "no copiar y pegar código". Es no duplicar **conocimiento**: reglas de negocio, validaciones, fórmulas, formatos y condiciones.
-
----
-
-### Incorrecto — lógica de validación duplicada
-
-```java
-public class UserController {
-
-    public void createUser(String email, String name) {
-        if (email == null || !email.contains("@") || email.length() < 5) {
-            System.out.println("Email inválido");
-            return;
-        }
-        // crear usuario...
-    }
-}
-
-public class NewsletterService {
-
-    public void subscribe(String email) {
-        if (email == null || !email.contains("@") || email.length() < 5) {
-            System.out.println("Email inválido");
-            return;
-        }
-        // suscribir...
-    }
-}
-
-public class InvitationService {
-
-    public void sendInvite(String email) {
-        if (email == null || !email.contains("@") || email.length() < 5) {
-            System.out.println("Email inválido");
-            return;
-        }
-        // enviar invitación...
-    }
-}
-```
-
-La regla de validación de email existe tres veces. Si el criterio cambia —por ejemplo, agregar verificación de dominio— hay que encontrar y editar los tres lugares. Siempre se olvida alguno.
-
----
-
-### Correcto — lógica centralizada en un único lugar
-
-```java
-/**
- * Provee validaciones de formato para datos de contacto.
- */
-public class ContactValidator {
-
-    /**
-     * Verifica que el email tenga un formato básico aceptable.
-     *
-     * @param email dirección de correo a validar
-     * @return {@code true} si el formato es válido
-     */
-    public boolean isValidEmail(String email) {
-        return email != null && email.contains("@") && email.length() >= 5;
-    }
-}
-
-public class UserController {
-
-    private final ContactValidator validator;
-
-    public void createUser(String email, String name) {
-        if (!validator.isValidEmail(email)) {
-            System.out.println("Email inválido");
-            return;
-        }
-        // crear usuario...
-    }
-}
-
-public class NewsletterService {
-
-    private final ContactValidator validator;
-
-    public void subscribe(String email) {
-        if (!validator.isValidEmail(email)) {
-            System.out.println("Email inválido");
-            return;
-        }
-        // suscribir...
-    }
-}
-```
-
-Ahora la regla vive en un solo lugar. Cambiarla impacta a todos los consumidores automáticamente.
-
----
-
-### Incorrecto — fórmula de negocio duplicada
-
-```java
-public class InvoiceService {
-
-    public double calculateTotal(double subtotal) {
-        return subtotal + (subtotal * 0.16);
-    }
-}
-
-public class QuoteService {
-
-    public double calculateTotal(double subtotal) {
-        return subtotal + (subtotal * 0.16);
-    }
-}
-
-public class ReceiptService {
-
-    public double calculateWithTax(double amount) {
-        return amount * 1.16;
-    }
-}
-```
-
-La tasa de impuesto (`0.16`) y la fórmula están triplicadas, incluso con variaciones de forma. Un cambio de tasa requiere buscar en todo el proyecto.
-
----
-
-### Correcto — fórmula y constante en un único lugar
-
-```java
-/**
- * Centraliza los cálculos fiscales del sistema.
- */
-public class TaxCalculator {
-
-    private static final double TAX_RATE = 0.16;
-
-    /**
-     * Calcula el total de un monto aplicando el impuesto configurado.
-     *
-     * @param subtotal monto base antes de impuestos
-     * @return monto total con impuesto incluido
-     */
-    public double applyTax(double subtotal) {
-        return subtotal * (1 + TAX_RATE);
-    }
-}
-```
-
----
-
-### DRY vs. duplicación accidental
-
-No toda similitud visual entre dos bloques de código es una violación DRY. Dos piezas de código que **se ven iguales pero responden a conceptos distintos** no deben fusionarse: si sus razones para cambiar son diferentes, unirlas crea un acoplamiento falso.
-
-```java
-// ❌ Fusión incorrecta — parecen iguales pero son conceptos distintos
-public double calculateArea(double a, double b) {
-    return a * b;
-}
-// Usado tanto para área de rectángulo (base × altura)
-// como para precio total (cantidad × precio unitario)
-
-// ✅ Separados porque responden a dominios distintos
-public double calculateRectangleArea(double base, double height) {
-    return base * height;
-}
-
-public double calculateLineTotal(double quantity, double unitPrice) {
-    return quantity * unitPrice;
-}
-```
-
-La pregunta correcta no es "¿se ven igual?" sino "¿cambiarían por la misma razón?".
-
----
-
-### Señales de violación
-
-| Señal | Descripción |
-|---|---|
-| Copiar y pegar un bloque con ajustes mínimos | La lógica debería extraerse a un método |
-| La misma constante numérica o string en varios archivos | Centralizar en clase de constantes o enum |
-| Cambiar una regla de negocio requiere modificar más de una clase | La lógica está duplicada entre clases |
-| Tests que prueban la misma lógica en múltiples sitios | Señal de que esa lógica existe en múltiples sitios |
-
----
-
----
-title: design-kiss
-impact: HIGH
-tags: diseño, kiss, simplicidad, clean-code, sobreingeniería
----
-
-## Keep It Simple — no añadas complejidad que el problema no exige
-
-El principio KISS (*Keep It Simple, Stupid*) establece que la solución más simple que resuelve el problema correctamente es siempre preferible. La complejidad solo se justifica cuando el problema la exige, no para anticipar requisitos futuros imaginarios.
-
-La sobreingeniería es tan dañina como el código deficiente: incrementa el tiempo de lectura, la superficie de errores y el costo de cambios futuros.
-
----
-
-### Señales de violación
-
-| Señal | Descripción |
-|---|---|
-| Abstracción sin beneficio real | Interfaz con una sola implementación que nunca cambiará |
-| Patrones de diseño aplicados sin necesidad | Factory, Strategy o Builder para objetos simples |
-| Métodos de un solo uso extraídos solo para "organizar" | Fragmenta el flujo sin mejorar la legibilidad |
-| Genéricos innecesarios | `Container<T>` cuando siempre se usa con `String` |
-| Estructura de paquetes para proyectos de 3 clases | `com.example.app.core.domain.model.entity` para un ejercicio escolar |
-
----
-
-### Incorrecto — abstracción innecesaria para un cálculo simple
-
-```java
-public interface AreaCalculationStrategy {
-    double calculate(double base, double height);
-}
-
-public class TriangleAreaStrategy implements AreaCalculationStrategy {
-    @Override
-    public double calculate(double base, double height) {
-        return (base * height) / 2;
-    }
-}
-
-public class AreaCalculatorContext {
-    private final AreaCalculationStrategy strategy;
-
-    public AreaCalculatorContext(AreaCalculationStrategy strategy) {
-        this.strategy = strategy;
-    }
-
-    public double execute(double base, double height) {
-        return strategy.calculate(base, height);
-    }
-}
-
-public class Main {
-    public static void main(String[] args) {
-        AreaCalculatorContext ctx = new AreaCalculatorContext(new TriangleAreaStrategy());
-        System.out.println(ctx.execute(5, 3));
-    }
-}
-```
-
-Cuatro clases para una multiplicación y una división. Si el problema es calcular el área de un triángulo, la solución es una función.
-
----
-
-### Correcto — tan simple como el problema lo requiere
-
-```java
-/**
- * Calcula el área de un triángulo dados su base y altura.
- *
- * @param base   longitud de la base
- * @param height altura perpendicular
- * @return área del triángulo
- */
-public double calculateTriangleArea(double base, double height) {
-    return (base * height) / 2;
-}
-```
-
----
-
-### Incorrecto — Builder manual para un objeto con dos campos
-
-```java
-public class Point {
-    private final int x;
-    private final int y;
-
-    private Point(Builder builder) {
-        this.x = builder.x;
-        this.y = builder.y;
-    }
-
-    public static class Builder {
-        private int x;
-        private int y;
-
-        public Builder x(int x) { this.x = x; return this; }
-        public Builder y(int y) { this.y = y; return this; }
-        public Point build() { return new Point(this); }
-    }
-}
-
-Point p = new Point.Builder().x(3).y(7).build();
-```
-
-Un Builder manual para dos campos es más código que problema resuelve.
-
----
-
-### Correcto — constructor directo o record (Java 16+)
-
-```java
-/**
- * Representa un punto en el plano cartesiano.
- *
- * @param x coordenada horizontal
- * @param y coordenada vertical
- */
-public record Point(int x, int y) {}
-
-Point p = new Point(3, 7);
-```
-
-Usa `@Builder` de Lombok solo cuando el objeto tiene muchos campos opcionales (5+) o el orden de construcción importa y no quieres exponer todos los parámetros en el constructor.
-
----
-
-### Incorrecto — lógica condicional fragmentada en exceso
-
-```java
-private boolean isNotNull(Object obj) {
-    return obj != null;
-}
-
-private boolean isPositive(double value) {
-    return value > 0;
-}
-
-private boolean hasStock(Product product) {
-    return product.getStock() > 0;
-}
-
-public boolean canSell(Product product) {
-    return isNotNull(product) && isPositive(product.getPrice()) && hasStock(product);
-}
-```
-
-Extraer métodos de una sola expresión trivial no mejora la legibilidad, la fragmenta.
-
----
-
-### Correcto — condición directa cuando es legible por sí sola
-
-```java
-/**
- * Determina si un producto puede ser vendido.
- *
- * @param product producto a evaluar
- * @return {@code true} si el producto es válido, tiene precio positivo y stock disponible
- */
-public boolean canSell(Product product) {
-    return product != null && product.getPrice() > 0 && product.getStock() > 0;
-}
-```
-
-Extrae a método privado solo cuando la condición es compleja, tiene un nombre de dominio significativo, o se reutiliza en al menos dos lugares.
-
----
-
-### Incorrecto — streams cuando un bucle simple es más claro
-
-No todo loop debe convertirse en stream. Los streams ganan cuando el pipeline es declarativo y se encadena bien; pierden cuando añaden más ruido del que eliminan.
-
-```java
-// ❌ Stream innecesariamente complejo para una suma simple
-double total = sales.stream()
-    .map(sale -> sale.getAmount())
-    .reduce(0.0, (acc, amount) -> acc + amount);
-
-// ✅ Más directo con mapToDouble + sum
-double total = sales.stream()
-    .mapToDouble(Sale::getAmount)
-    .sum();
-
-// ✅ O con un bucle si el contexto no usa streams en ningún otro lado
-double total = 0;
-for (Sale sale : sales) {
-    total += sale.getAmount();
-}
-```
-
----
-
-### Cuándo sí justifica la complejidad adicional
-
-KISS no significa evitar toda abstracción. La complejidad se justifica cuando:
-
-| Situación | Justificación |
-|---|---|
-| La lógica cambia por configuración o contexto | Strategy, Factory tienen sentido |
-| El objeto tiene 6+ campos con valores opcionales | `@Builder` de Lombok es apropiado |
-| La misma lógica se repite en 3+ lugares | Extraer a método o clase compartida |
-| El dominio del problema es inherentemente complejo | La complejidad del código refleja la del problema |
-| Se necesita testear en aislamiento | Una interfaz para DIP tiene valor aunque haya una sola implementación |
-
-La pregunta a hacerse antes de añadir una capa de abstracción es: **¿qué problema concreto y presente resuelve esto?** Si la respuesta es "por si acaso en el futuro...", no lo añadas.
-
----
-
----
-title: design-yagni
-impact: MEDIUM
-tags: yagni, simplicidad, sobreingenieria, diseño, requisitos
----
-
-## Implementa lo que el problema de hoy exige, no el de mañana imaginado
-
-YAGNI (*You Aren't Gonna Need It*) establece que no se debe escribir código para funcionalidades que no están en los requisitos actuales. El código especulativo —escrito "por si acaso se necesita en el futuro"— tiene un costo real e inmediato: hay que leerlo, mantenerlo, testearlo y trabajar alrededor de él, aunque nunca se use.
-
-El futuro imaginado raramente coincide con el futuro real. Cuando llegue ese requisito, el contexto habrá cambiado y probablemente el código especulativo necesite ser reescrito de todas formas.
-
----
-
-### Incorrecto — abstracciones para requisitos que no existen
-
-El requisito actual es calcular el precio de un producto con descuento fijo del 10%.
-
-```java
-// ❌ Se anticipa que habrá múltiples estrategias de descuento
-public interface DiscountStrategy {
-    double apply(double price);
-}
-
-public class FixedDiscountStrategy implements DiscountStrategy {
-    private final double percentage;
-
-    public FixedDiscountStrategy(double percentage) {
-        this.percentage = percentage;
-    }
-
-    @Override
-    public double apply(double price) {
-        return price * (1 - percentage);
-    }
-}
-
-public class DiscountStrategyFactory {
-    public DiscountStrategy create(String type) {
-        if (type.equals("FIXED")) return new FixedDiscountStrategy(0.10);
-        throw new IllegalArgumentException("Tipo desconocido: " + type);
-    }
-}
-
-public class PriceCalculator {
-    private final DiscountStrategyFactory factory;
-
-    public double calculate(double price, String discountType) {
-        return factory.create(discountType).apply(price);
-    }
-}
-```
-
-Cuatro clases para un descuento fijo del 10%. El requisito era una multiplicación.
-
----
-
-### Correcto — solo lo que el problema actual exige
-
-```java
-/**
- * Calcula el precio final de un producto aplicando el descuento estándar.
- *
- * @param price precio base del producto
- * @return precio con el 10% de descuento aplicado
- */
-public double calculateDiscountedPrice(double price) {
-    return price * 0.90;
-}
-```
-
-Cuando llegue el requisito de múltiples tipos de descuento, se refactoriza con contexto real. Ese momento nunca llega si solo hay un tipo.
-
----
-
-### Incorrecto — parámetros para casos que no se usan
-
-```java
-/**
- * Busca usuarios según los filtros proporcionados.
- *
- * @param name      nombre a buscar, puede ser nulo
- * @param email     email a buscar, puede ser nulo
- * @param role      rol a filtrar, puede ser nulo
- * @param startDate fecha de inicio, puede ser nula
- * @param endDate   fecha de fin, puede ser nula
- * @param isActive  estado activo, puede ser nulo
- * @param sortBy    campo de ordenamiento, puede ser nulo
- * @param sortDir   dirección de ordenamiento, puede ser nula
- */
-public List<User> findUsers(String name, String email, String role,
-                            LocalDate startDate, LocalDate endDate,
-                            Boolean isActive, String sortBy, String sortDir) {
-    // El requisito actual solo usa name e isActive.
-    // Los demás parámetros se agregaron "para cuando se necesiten".
-}
-```
-
-La firma creció por anticipación. Hoy solo se usan dos parámetros. Los otros seis deben mantenerse, documentarse y considerarse en los tests.
-
----
-
-### Correcto — firma que refleja el requisito actual
-
-```java
-/**
- * Busca usuarios por nombre con filtro de estado activo.
- *
- * @param name     nombre parcial a buscar
- * @param isActive si es {@code true}, retorna solo usuarios activos
- * @return lista de usuarios que coinciden con los criterios
- */
-public List<User> findUsers(String name, boolean isActive) {
-    // implementación directa del requisito actual
-}
-```
-
-Cuando el requisito de filtrar por fecha llegue, se agrega. Con contexto real, la firma correcta será más clara que cualquier suposición de hoy.
-
----
-
-### Incorrecto — campos en entidades para datos futuros
-
-```java
-public class Product {
-
-    private String name;
-    private double price;
-
-    // ❌ Campos agregados "por si acaso se necesitan"
-    private String barcode;
-    private String qrCode;
-    private String supplier;
-    private String warehouseLocation;
-    private Integer reorderPoint;
-    private Boolean isFeatured;
-    private String seoTitle;
-    private String seoDescription;
-}
-```
-
-### Correcto — la entidad modela solo lo que el sistema actual gestiona
-
-```java
-/**
- * Representa un producto del catálogo.
- */
-public class Product {
-
-    private String name;
-    private double price;
-    private String category;
-}
-```
-
----
-
-### La línea entre YAGNI y diseño responsable
-
-YAGNI no significa ignorar el diseño. Significa no implementar funcionalidad. Hay una diferencia entre los dos:
-
-| Acción | ¿Es YAGNI? |
-|---|---|
-| Crear una interfaz para un servicio aunque hoy solo hay una implementación | No — facilita tests y cumple DIP |
-| Crear una segunda implementación que nadie usa | Sí — es funcionalidad especulativa |
-| Escribir un método `exportToPdf()` que nadie pidió | Sí |
-| Diseñar la clase para que sea fácil agregar `exportToPdf()` después | No — es buen diseño, no código extra |
-| Agregar un campo `futureReserved` en una entidad | Sí |
-
-La estructura del código puede estar preparada para crecer. El código en sí debe existir solo cuando hay un requisito que lo justifica.
-
----
-
----
 title: design-composition-over-inheritance
 impact: HIGH
 tags: diseño, composicion, herencia, acoplamiento, flexibilidad
@@ -1581,6 +614,872 @@ La herencia es apropiada cuando la relación "es un" es genuina, estable y el co
 | Se hereda solo para reutilizar un par de métodos | El motivo es conveniencia, no relación conceptual |
 | La jerarquía tiene más de 2-3 niveles de profundidad | Indica rigidez creciente |
 | Cambiar la clase base rompe subclases que no usan lo cambiado | El acoplamiento es demasiado fuerte |
+
+---
+
+---
+title: design-dry
+impact: HIGH
+tags: dry, duplicacion, reutilizacion, mantenibilidad, diseño
+---
+
+## Cada pieza de lógica debe existir en un único lugar
+
+DRY (*Don't Repeat Yourself*) establece que cualquier conocimiento o lógica del sistema debe tener una sola representación. Cuando la misma lógica aparece en dos lugares, cualquier cambio en esa lógica exige modificar ambos. Cuando aparece en diez, se garantiza que alguno quedará desactualizado.
+
+DRY no es solo "no copiar y pegar código". Es no duplicar **conocimiento**: reglas de negocio, validaciones, fórmulas, formatos y condiciones.
+
+---
+
+### Incorrecto — lógica de validación duplicada
+
+```java
+public class UserController {
+
+    public void createUser(String email, String name) {
+        if (email == null || !email.contains("@") || email.length() < 5) {
+            System.out.println("Email inválido");
+            return;
+        }
+        // crear usuario...
+    }
+}
+
+public class NewsletterService {
+
+    public void subscribe(String email) {
+        if (email == null || !email.contains("@") || email.length() < 5) {
+            System.out.println("Email inválido");
+            return;
+        }
+        // suscribir...
+    }
+}
+
+public class InvitationService {
+
+    public void sendInvite(String email) {
+        if (email == null || !email.contains("@") || email.length() < 5) {
+            System.out.println("Email inválido");
+            return;
+        }
+        // enviar invitación...
+    }
+}
+```
+
+La regla de validación de email existe tres veces. Si el criterio cambia —por ejemplo, agregar verificación de dominio— hay que encontrar y editar los tres lugares. Siempre se olvida alguno.
+
+---
+
+### Correcto — lógica centralizada en un único lugar
+
+```java
+/**
+ * Provee validaciones de formato para datos de contacto.
+ */
+public class ContactValidator {
+
+    /**
+     * Verifica que el email tenga un formato básico aceptable.
+     *
+     * @param email dirección de correo a validar
+     * @return {@code true} si el formato es válido
+     */
+    public boolean isValidEmail(String email) {
+        return email != null && email.contains("@") && email.length() >= 5;
+    }
+}
+
+public class UserController {
+
+    private final ContactValidator validator;
+
+    public void createUser(String email, String name) {
+        if (!validator.isValidEmail(email)) {
+            System.out.println("Email inválido");
+            return;
+        }
+        // crear usuario...
+    }
+}
+
+public class NewsletterService {
+
+    private final ContactValidator validator;
+
+    public void subscribe(String email) {
+        if (!validator.isValidEmail(email)) {
+            System.out.println("Email inválido");
+            return;
+        }
+        // suscribir...
+    }
+}
+```
+
+Ahora la regla vive en un solo lugar. Cambiarla impacta a todos los consumidores automáticamente.
+
+---
+
+### Incorrecto — fórmula de negocio duplicada
+
+```java
+public class InvoiceService {
+
+    public double calculateTotal(double subtotal) {
+        return subtotal + (subtotal * 0.16);
+    }
+}
+
+public class QuoteService {
+
+    public double calculateTotal(double subtotal) {
+        return subtotal + (subtotal * 0.16);
+    }
+}
+
+public class ReceiptService {
+
+    public double calculateWithTax(double amount) {
+        return amount * 1.16;
+    }
+}
+```
+
+La tasa de impuesto (`0.16`) y la fórmula están triplicadas, incluso con variaciones de forma. Un cambio de tasa requiere buscar en todo el proyecto.
+
+---
+
+### Correcto — fórmula y constante en un único lugar
+
+```java
+/**
+ * Centraliza los cálculos fiscales del sistema.
+ */
+public class TaxCalculator {
+
+    private static final double TAX_RATE = 0.16;
+
+    /**
+     * Calcula el total de un monto aplicando el impuesto configurado.
+     *
+     * @param subtotal monto base antes de impuestos
+     * @return monto total con impuesto incluido
+     */
+    public double applyTax(double subtotal) {
+        return subtotal * (1 + TAX_RATE);
+    }
+}
+```
+
+---
+
+### DRY vs. duplicación accidental
+
+No toda similitud visual entre dos bloques de código es una violación DRY. Dos piezas de código que **se ven iguales pero responden a conceptos distintos** no deben fusionarse: si sus razones para cambiar son diferentes, unirlas crea un acoplamiento falso.
+
+```java
+// ❌ Fusión incorrecta — parecen iguales pero son conceptos distintos
+public double calculateArea(double a, double b) {
+    return a * b;
+}
+// Usado tanto para área de rectángulo (base × altura)
+// como para precio total (cantidad × precio unitario)
+
+// ✅ Separados porque responden a dominios distintos
+public double calculateRectangleArea(double base, double height) {
+    return base * height;
+}
+
+public double calculateLineTotal(double quantity, double unitPrice) {
+    return quantity * unitPrice;
+}
+```
+
+La pregunta correcta no es "¿se ven igual?" sino "¿cambiarían por la misma razón?".
+
+---
+
+### Señales de violación
+
+| Señal | Descripción |
+|---|---|
+| Copiar y pegar un bloque con ajustes mínimos | La lógica debería extraerse a un método |
+| La misma constante numérica o string en varios archivos | Centralizar en clase de constantes o enum |
+| Cambiar una regla de negocio requiere modificar más de una clase | La lógica está duplicada entre clases |
+| Tests que prueban la misma lógica en múltiples sitios | Señal de que esa lógica existe en múltiples sitios |
+
+---
+
+---
+title: design-early-return
+impact: HIGH
+tags: diseño, early-return, guard-clause, fail-fast, legibilidad
+---
+
+## Falla rápido y retorna temprano
+
+Estas dos ideas son la misma estrategia aplicada en distintos contextos:
+
+- **Fail Fast**: si una condición es inválida, detén la ejecución de inmediato y de forma visible. No dejes que el error viaje silencioso hasta manifestarse como un `NullPointerException` o un resultado incorrecto cien líneas después.
+- **Early Return**: aplica Fail Fast mediante cláusulas de guarda al inicio del método. Valida las precondiciones primero, retorna o lanza de inmediato si no se cumplen, y deja que el camino principal del método corra sin anidación.
+
+Juntas eliminan la anidación defensiva y hacen que los errores sean detectables en el punto exacto donde ocurren.
+
+---
+
+### Incorrecto — anidación profunda en lugar de guardas
+
+```java
+/**
+ * Calcula el descuento aplicable a un precio dado.
+ *
+ * @param price    precio base
+ * @param customer cliente que realiza la compra
+ * @return precio con descuento aplicado
+ */
+public double applyDiscount(double price, Customer customer) {
+    if (price > 0) {
+        if (customer != null) {
+            if (customer.isActive()) {
+                if (customer.getMembershipYears() >= 2) {
+                    return price * 0.85;
+                } else {
+                    return price * 0.95;
+                }
+            } else {
+                return price;
+            }
+        } else {
+            return price;
+        }
+    } else {
+        return 0;
+    }
+}
+```
+
+Cuatro niveles de anidación para lógica que puede leerse de forma plana. El camino feliz está enterrado en el centro.
+
+---
+
+### Correcto — guardas al inicio, camino principal sin anidación
+
+```java
+/**
+ * Calcula el descuento aplicable a un precio dado.
+ *
+ * @param price    precio base; si es cero o negativo, retorna 0
+ * @param customer cliente que realiza la compra; si es nulo o inactivo, no aplica descuento
+ * @return precio con descuento aplicado
+ */
+public double applyDiscount(double price, Customer customer) {
+    if (price <= 0)                              return 0;
+    if (customer == null || !customer.isActive()) return price;
+    if (customer.getMembershipYears() >= 2)      return price * 0.85;
+    return price * 0.95;
+}
+```
+
+Las guardas descartan los casos inválidos primero. El lector llega al camino principal sin haber acumulado contexto de condiciones anteriores.
+
+---
+
+### Incorrecto — validación tardía que llega demasiado tarde
+
+```java
+/**
+ * Registra un producto en el inventario.
+ *
+ * @param product producto a registrar
+ */
+public void registerProduct(Product product) {
+    String code       = generateCode(product.getName());     // NullPointerException aquí
+    double taxedPrice = product.getPrice() * 1.16;
+    String category   = resolveCategory(product.getType());
+
+    if (product == null) {
+        System.out.println("Producto nulo");
+    } else {
+        inventory.add(new ProductEntry(code, taxedPrice, category));
+    }
+}
+```
+
+La validación del nulo llega después de tres operaciones que ya habrían lanzado `NullPointerException`. El programa falla de forma oscura antes de llegar al `if`.
+
+---
+
+### Correcto — Fail Fast: la validación ocurre antes de cualquier operación
+
+```java
+/**
+ * Registra un producto en el inventario.
+ *
+ * @param product producto a registrar
+ */
+public void registerProduct(Product product) {
+    if (product == null) {
+        System.out.println("Producto nulo, registro cancelado");
+        return;
+    }
+
+    String code       = generateCode(product.getName());
+    double taxedPrice = product.getPrice() * 1.16;
+    String category   = resolveCategory(product.getType());
+
+    inventory.add(new ProductEntry(code, taxedPrice, category));
+}
+```
+
+---
+
+### Fail Fast con excepción cuando el argumento nulo es un bug
+
+Retornar silenciosamente solo es correcto cuando un valor ausente es un caso legítimo de negocio. Cuando un nulo indica un error de programación —nunca debería llegar nulo aquí— la forma correcta es lanzar de inmediato con `Objects.requireNonNull()`:
+
+```java
+/**
+ * Transfiere saldo entre dos cuentas.
+ *
+ * @param origin      cuenta de origen
+ * @param destination cuenta de destino
+ * @param amount      monto a transferir
+ * @throws NullPointerException     si alguna cuenta es nula
+ * @throws IllegalArgumentException si el monto no es positivo
+ */
+public void transfer(Account origin, Account destination, double amount) {
+    Objects.requireNonNull(origin,      "La cuenta de origen no puede ser nula");
+    Objects.requireNonNull(destination, "La cuenta de destino no puede ser nula");
+    if (amount <= 0) throw new IllegalArgumentException("El monto debe ser positivo: " + amount);
+
+    origin.debit(amount);
+    destination.credit(amount);
+}
+```
+
+| Situación | Técnica correcta |
+|---|---|
+| Valor ausente es un caso de negocio válido | `return` o `return valorPorDefecto` |
+| Argumento nulo indica un bug del llamador | `Objects.requireNonNull()` |
+| Precondición de negocio violada | `throw new IllegalArgumentException(...)` |
+| Método `void` con condición que cancela la operación | `return;` sin valor |
+
+---
+
+### Incorrecto — `else` redundante tras `return`
+
+```java
+/**
+ * Devuelve el nivel académico de una calificación.
+ *
+ * @param grade calificación numérica de 0 a 10
+ * @return descripción del nivel
+ */
+public String getGradeLevel(int grade) {
+    if (grade >= 9) {
+        return "Excelente";
+    } else {
+        if (grade >= 7) {
+            return "Aprobado";
+        } else {
+            return "Reprobado";
+        }
+    }
+}
+```
+
+Cuando un bloque `if` termina en `return`, el `else` es ruido. Añade sangría sin aportar información nueva.
+
+---
+
+### Correcto — sin `else` tras `return`
+
+```java
+/**
+ * Devuelve el nivel académico de una calificación.
+ *
+ * @param grade calificación numérica de 0 a 10
+ * @return descripción del nivel
+ */
+public String getGradeLevel(int grade) {
+    if (grade >= 9) return "Excelente";
+    if (grade >= 7) return "Aprobado";
+    return "Reprobado";
+}
+```
+
+---
+
+### Optional como alternativa a nulos en valores de retorno
+
+Cuando un método puede no encontrar un resultado (no es un error, sino un caso válido), `Optional<T>` expresa esa posibilidad de forma explícita en la firma, eliminando la necesidad de documentar y verificar nulos manualmente.
+
+```java
+// ❌ El llamador puede olvidar verificar el nulo
+public User findByEmail(String email) {
+    // retorna null si no existe
+}
+
+// ✅ El contrato es explícito: puede o no haber un usuario
+public Optional<User> findByEmail(String email) {
+    return users.stream()
+                .filter(u -> u.getEmail().equals(email))
+                .findFirst();
+}
+
+// Uso correcto de Optional — sin get() directo
+findByEmail("ana@example.com")
+    .ifPresent(user -> notificationSender.send(user, "Bienvenida"));
+```
+
+> **Regla**: usar `Optional` solo en valores de retorno. No como parámetro de método ni como campo de clase.
+
+---
+
+---
+title: design-error-handling
+impact: HIGH
+tags: errores, manejo-errores, optional, result, excepciones, flujo, diseño
+---
+
+## El manejo de errores no debe contaminar el flujo principal
+
+El manejo de errores es una responsabilidad separada de la lógica de negocio. Cuando ambas coexisten en el mismo bloque de código, el resultado es un método que hace demasiado: implementa la lógica Y gestiona sus fallos.
+
+La estrategia correcta depende de qué representa el "error": ¿es un caso de negocio válido, un bug del llamador o una falla de infraestructura?
+
+---
+
+## Tres situaciones, tres estrategias
+
+| Situación | Estrategia |
+|---|---|
+| El valor puede o no existir — ambos casos son válidos | `Optional<T>` en el retorno |
+| El argumento viola una precondición — es un bug | `throw` inmediato (`IllegalArgumentException`, `requireNonNull`) |
+| La operación falló por razones externas (BD, red, etc.) | Excepción de dominio unchecked |
+
+---
+
+## Separar el manejo de errores del flujo de negocio
+
+### Incorrecto — lógica y manejo de error entrelazados
+
+```java
+public class OrderService {
+
+    /**
+     * Procesa una orden de compra.
+     */
+    public String processOrder(int orderId, int customerId) {
+        Order order = orderRepository.findById(orderId);
+        if (order == null) {
+            log.warn("Orden {} no encontrada", orderId);
+            return "ERROR: orden no encontrada";
+        }
+
+        Customer customer = customerRepository.findById(customerId);
+        if (customer == null) {
+            log.warn("Cliente {} no encontrado", customerId);
+            return "ERROR: cliente no encontrado";
+        }
+
+        if (!customer.isActive()) {
+            return "ERROR: cliente inactivo";
+        }
+
+        try {
+            paymentGateway.charge(customer, order.getTotal());
+        } catch (Exception e) {
+            log.error("Fallo al cobrar la orden {}", orderId, e);
+            return "ERROR: fallo en el pago";
+        }
+
+        order.markAsProcessed();
+        orderRepository.save(order);
+        return "OK";
+    }
+}
+```
+
+El método mezcla búsqueda, validación, pago y persistencia con su propio manejo de errores. Retorna `String` para comunicar errores — el llamador debe parsear el string para saber qué ocurrió.
+
+---
+
+### Correcto — flujo limpio con excepciones de dominio
+
+```java
+public class OrderService {
+
+    /**
+     * Procesa una orden de compra.
+     *
+     * @param orderId    identificador de la orden
+     * @param customerId identificador del cliente
+     * @throws OrderNotFoundException    si la orden no existe
+     * @throws CustomerNotFoundException si el cliente no existe
+     * @throws InactiveCustomerException si el cliente no está activo
+     * @throws PaymentFailedException    si el cobro no pudo completarse
+     */
+    public void processOrder(int orderId, int customerId) {
+        Order    order    = findOrderOrThrow(orderId);
+        Customer customer = findActiveCustomerOrThrow(customerId);
+
+        chargeCustomer(customer, order);
+        finalizeOrder(order);
+    }
+
+    private Order findOrderOrThrow(int orderId) {
+        return orderRepository.findById(orderId)
+            .orElseThrow(() -> new OrderNotFoundException(orderId));
+    }
+
+    private Customer findActiveCustomerOrThrow(int customerId) {
+        Customer customer = customerRepository.findById(customerId)
+            .orElseThrow(() -> new CustomerNotFoundException(customerId));
+
+        if (!customer.isActive()) throw new InactiveCustomerException(customerId);
+        return customer;
+    }
+
+    private void chargeCustomer(Customer customer, Order order) {
+        try {
+            paymentGateway.charge(customer, order.getTotal());
+        } catch (GatewayException e) {
+            throw new PaymentFailedException(order.getId(), e);
+        }
+    }
+
+    private void finalizeOrder(Order order) {
+        order.markAsProcessed();
+        orderRepository.save(order);
+    }
+}
+```
+
+El método principal lee como una secuencia de pasos de negocio. Los errores se gestionan en los colaboradores privados y se propagan como excepciones con nombre. El llamador (controlador) decide cómo presentarlos.
+
+---
+
+## `Optional` para ausencias legítimas en retornos
+
+Cuando un método puede no encontrar un resultado y eso **no es un error**, `Optional<T>` comunica esa posibilidad en la firma.
+
+### Incorrecto — retornar `null` para ausencia
+
+```java
+// ❌ El llamador no sabe que puede recibir null sin leer el Javadoc
+public User findByEmail(String email) {
+    return userRepository.findByEmail(email);   // puede ser null
+}
+
+// El llamador olvida verificar:
+User user = userService.findByEmail("ana@example.com");
+user.getName();   // NullPointerException
+```
+
+### Correcto — `Optional` hace la posibilidad de ausencia explícita
+
+```java
+/**
+ * Busca un usuario por su dirección de correo.
+ *
+ * @param email dirección de correo a buscar
+ * @return el usuario encontrado, o vacío si no existe
+ */
+public Optional<User> findByEmail(String email) {
+    return userRepository.findByEmail(email);
+}
+
+// El llamador está obligado por la API a manejar la ausencia:
+userService.findByEmail("ana@example.com")
+    .ifPresent(user -> dashboard.show(user));
+
+// O con valor por defecto:
+User user = userService.findByEmail("ana@example.com")
+    .orElse(User.guest());
+
+// O lanzando si la ausencia es inesperada en ese contexto:
+User user = userService.findByEmail("ana@example.com")
+    .orElseThrow(() -> new UserNotFoundException("ana@example.com"));
+```
+
+> **Regla**: `Optional` solo en **valores de retorno**. No como parámetro de método ni como campo de clase — en esos casos hay mejores alternativas.
+
+---
+
+## No usar `Optional` como parámetro
+
+```java
+// ❌ Optional como parámetro obliga al llamador a envolver su valor
+public void createReport(Optional<String> title) { ... }
+
+// El llamador:
+createReport(Optional.of("Reporte mensual"));
+createReport(Optional.empty());    // raro — ¿por qué no pasar null directamente?
+
+// ✅ Sobrecargar el método o usar un valor por defecto
+public void createReport() {
+    createReport("Reporte sin título");
+}
+
+public void createReport(String title) {
+    Objects.requireNonNull(title, "El título no puede ser nulo");
+    // ...
+}
+```
+
+---
+
+## No mezclar niveles de error en el mismo `catch`
+
+Un bloque `catch` debe manejar **un tipo de falla**. Agrupar errores de distintos dominios en el mismo `catch` obliga a tomar la misma acción para problemas que tienen distintas causas y soluciones.
+
+```java
+// ❌ Un solo catch para errores de parseo y de escritura — acción uniforme imposible
+try {
+    String content = parseFile(path);
+    writeToDatabase(content);
+} catch (Exception e) {
+    log.error("Algo falló: " + e.getMessage());
+}
+
+// ✅ Cada tipo de error con su manejo específico
+try {
+    String content = parseFile(path);
+    writeToDatabase(content);
+} catch (FileParseException e) {
+    log.error("Formato de archivo inválido en {}: {}", path, e.getMessage());
+    notifyDataTeam(path, e);
+} catch (DatabaseWriteException e) {
+    log.error("No se pudo persistir el contenido de {}: {}", path, e.getMessage());
+    scheduleRetry(path);
+}
+```
+
+---
+
+## Señales de violación
+
+| Señal | Descripción |
+|---|---|
+| Método retorna `String` o código de error en vez de lanzar | Usar excepciones de dominio |
+| `null` como señal de "no encontrado" en retornos | Usar `Optional<T>` |
+| `Optional` como parámetro de método | Sobrecargar o usar valor por defecto |
+| `catch (Exception e)` que mezcla errores de distintos dominios | Separar en bloques catch específicos |
+| Lógica de negocio y manejo de error en el mismo método largo | Extraer el manejo a métodos colaboradores |
+| `if (result == null)` después de llamar a un servicio | El servicio debería retornar `Optional` o lanzar |
+
+---
+
+---
+title: design-kiss
+impact: HIGH
+tags: diseño, kiss, simplicidad, clean-code, sobreingeniería
+---
+
+## Keep It Simple — no añadas complejidad que el problema no exige
+
+El principio KISS (*Keep It Simple, Stupid*) establece que la solución más simple que resuelve el problema correctamente es siempre preferible. La complejidad solo se justifica cuando el problema la exige, no para anticipar requisitos futuros imaginarios.
+
+La sobreingeniería es tan dañina como el código deficiente: incrementa el tiempo de lectura, la superficie de errores y el costo de cambios futuros.
+
+---
+
+### Señales de violación
+
+| Señal | Descripción |
+|---|---|
+| Abstracción sin beneficio real | Interfaz con una sola implementación que nunca cambiará |
+| Patrones de diseño aplicados sin necesidad | Factory, Strategy o Builder para objetos simples |
+| Métodos de un solo uso extraídos solo para "organizar" | Fragmenta el flujo sin mejorar la legibilidad |
+| Genéricos innecesarios | `Container<T>` cuando siempre se usa con `String` |
+| Estructura de paquetes para proyectos de 3 clases | `com.example.app.core.domain.model.entity` para un ejercicio escolar |
+
+---
+
+### Incorrecto — abstracción innecesaria para un cálculo simple
+
+```java
+public interface AreaCalculationStrategy {
+    double calculate(double base, double height);
+}
+
+public class TriangleAreaStrategy implements AreaCalculationStrategy {
+    @Override
+    public double calculate(double base, double height) {
+        return (base * height) / 2;
+    }
+}
+
+public class AreaCalculatorContext {
+    private final AreaCalculationStrategy strategy;
+
+    public AreaCalculatorContext(AreaCalculationStrategy strategy) {
+        this.strategy = strategy;
+    }
+
+    public double execute(double base, double height) {
+        return strategy.calculate(base, height);
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        AreaCalculatorContext ctx = new AreaCalculatorContext(new TriangleAreaStrategy());
+        System.out.println(ctx.execute(5, 3));
+    }
+}
+```
+
+Cuatro clases para una multiplicación y una división. Si el problema es calcular el área de un triángulo, la solución es una función.
+
+---
+
+### Correcto — tan simple como el problema lo requiere
+
+```java
+/**
+ * Calcula el área de un triángulo dados su base y altura.
+ *
+ * @param base   longitud de la base
+ * @param height altura perpendicular
+ * @return área del triángulo
+ */
+public double calculateTriangleArea(double base, double height) {
+    return (base * height) / 2;
+}
+```
+
+---
+
+### Incorrecto — Builder manual para un objeto con dos campos
+
+```java
+public class Point {
+    private final int x;
+    private final int y;
+
+    private Point(Builder builder) {
+        this.x = builder.x;
+        this.y = builder.y;
+    }
+
+    public static class Builder {
+        private int x;
+        private int y;
+
+        public Builder x(int x) { this.x = x; return this; }
+        public Builder y(int y) { this.y = y; return this; }
+        public Point build() { return new Point(this); }
+    }
+}
+
+Point p = new Point.Builder().x(3).y(7).build();
+```
+
+Un Builder manual para dos campos es más código que problema resuelve.
+
+---
+
+### Correcto — constructor directo o record (Java 16+)
+
+```java
+/**
+ * Representa un punto en el plano cartesiano.
+ *
+ * @param x coordenada horizontal
+ * @param y coordenada vertical
+ */
+public record Point(int x, int y) {}
+
+Point p = new Point(3, 7);
+```
+
+Usa `@Builder` de Lombok solo cuando el objeto tiene muchos campos opcionales (5+) o el orden de construcción importa y no quieres exponer todos los parámetros en el constructor.
+
+---
+
+### Incorrecto — lógica condicional fragmentada en exceso
+
+```java
+private boolean isNotNull(Object obj) {
+    return obj != null;
+}
+
+private boolean isPositive(double value) {
+    return value > 0;
+}
+
+private boolean hasStock(Product product) {
+    return product.getStock() > 0;
+}
+
+public boolean canSell(Product product) {
+    return isNotNull(product) && isPositive(product.getPrice()) && hasStock(product);
+}
+```
+
+Extraer métodos de una sola expresión trivial no mejora la legibilidad, la fragmenta.
+
+---
+
+### Correcto — condición directa cuando es legible por sí sola
+
+```java
+/**
+ * Determina si un producto puede ser vendido.
+ *
+ * @param product producto a evaluar
+ * @return {@code true} si el producto es válido, tiene precio positivo y stock disponible
+ */
+public boolean canSell(Product product) {
+    return product != null && product.getPrice() > 0 && product.getStock() > 0;
+}
+```
+
+Extrae a método privado solo cuando la condición es compleja, tiene un nombre de dominio significativo, o se reutiliza en al menos dos lugares.
+
+---
+
+### Incorrecto — streams cuando un bucle simple es más claro
+
+No todo loop debe convertirse en stream. Los streams ganan cuando el pipeline es declarativo y se encadena bien; pierden cuando añaden más ruido del que eliminan.
+
+```java
+// ❌ Stream innecesariamente complejo para una suma simple
+double total = sales.stream()
+    .map(sale -> sale.getAmount())
+    .reduce(0.0, (acc, amount) -> acc + amount);
+
+// ✅ Más directo con mapToDouble + sum
+double total = sales.stream()
+    .mapToDouble(Sale::getAmount)
+    .sum();
+
+// ✅ O con un bucle si el contexto no usa streams en ningún otro lado
+double total = 0;
+for (Sale sale : sales) {
+    total += sale.getAmount();
+}
+```
+
+---
+
+### Cuándo sí justifica la complejidad adicional
+
+KISS no significa evitar toda abstracción. La complejidad se justifica cuando:
+
+| Situación | Justificación |
+|---|---|
+| La lógica cambia por configuración o contexto | Strategy, Factory tienen sentido |
+| El objeto tiene 6+ campos con valores opcionales | `@Builder` de Lombok es apropiado |
+| La misma lógica se repite en 3+ lugares | Extraer a método o clase compartida |
+| El dominio del problema es inherentemente complejo | La complejidad del código refleja la del problema |
+| Se necesita testear en aislamiento | Una interfaz para DIP tiene valor aunque haya una sola implementación |
+
+La pregunta a hacerse antes de añadir una capa de abstracción es: **¿qué problema concreto y presente resuelve esto?** Si la respuesta es "por si acaso en el futuro...", no lo añadas.
 
 ---
 
@@ -1824,1140 +1723,338 @@ customer.getAccount().getWallet().deduct(amount);
 ---
 
 ---
-title: design-error-handling
+title: design-single-responsibility
 impact: HIGH
-tags: errores, manejo-errores, optional, result, excepciones, flujo, diseño
+tags: diseño, srp, responsabilidad, clean-code, arquitectura
 ---
 
-## El manejo de errores no debe contaminar el flujo principal
+## Una clase, una razón para cambiar
 
-El manejo de errores es una responsabilidad separada de la lógica de negocio. Cuando ambas coexisten en el mismo bloque de código, el resultado es un método que hace demasiado: implementa la lógica Y gestiona sus fallos.
+Cada clase y cada método debe tener **una única responsabilidad**. Si puedes describir lo que hace una clase usando la palabra "y", hay dos responsabilidades mezcladas que deben separarse.
 
-La estrategia correcta depende de qué representa el "error": ¿es un caso de negocio válido, un bug del llamador o una falla de infraestructura?
+Esta regla aplica en cualquier contexto: desde un programa de consola escolar hasta una API REST con múltiples capas.
 
----
+### Señales de violación
 
-## Tres situaciones, tres estrategias
-
-| Situación | Estrategia |
+| Señal | Ejemplo problemático |
 |---|---|
-| El valor puede o no existir — ambos casos son válidos | `Optional<T>` en el retorno |
-| El argumento viola una precondición — es un bug | `throw` inmediato (`IllegalArgumentException`, `requireNonNull`) |
-| La operación falló por razones externas (BD, red, etc.) | Excepción de dominio unchecked |
+| Nombre con "And", "Or", "Manager", "Helper" | `ValidatorAndSender`, `DataManagerHelper` |
+| Clase con más de ~150 líneas de lógica real | `UserProcessor` con 300 líneas |
+| Un método que calcula **y** guarda **y** notifica | `processAndSaveAndNotify()` |
+| Un bloque `try-catch` que atrapa errores de dominios distintos | Parseo + escritura en archivo en el mismo `catch` |
+| Múltiples imports de capas incompatibles en la misma clase | Un servicio que importa `Scanner` y `FileWriter` |
 
 ---
 
-## Separar el manejo de errores del flujo de negocio
-
-### Incorrecto — lógica y manejo de error entrelazados
+### Incorrecto — clase que mezcla responsabilidades
 
 ```java
-public class OrderService {
+public class StudentProcessor {
 
     /**
-     * Procesa una orden de compra.
+     * Procesa al estudiante: valida, calcula promedio y lo imprime.
      */
-    public String processOrder(int orderId, int customerId) {
-        Order order = orderRepository.findById(orderId);
-        if (order == null) {
-            log.warn("Orden {} no encontrada", orderId);
-            return "ERROR: orden no encontrada";
+    public void process(String name, int[] grades) {
+        if (name == null || name.isBlank()) {
+            System.out.println("Nombre inválido");
+            return;
         }
 
-        Customer customer = customerRepository.findById(customerId);
-        if (customer == null) {
-            log.warn("Cliente {} no encontrado", customerId);
-            return "ERROR: cliente no encontrado";
+        int sum = 0;
+        for (int g : grades) {
+            sum += g;
         }
+        double average = (double) sum / grades.length;
 
-        if (!customer.isActive()) {
-            return "ERROR: cliente inactivo";
-        }
-
-        try {
-            paymentGateway.charge(customer, order.getTotal());
-        } catch (Exception e) {
-            log.error("Fallo al cobrar la orden {}", orderId, e);
-            return "ERROR: fallo en el pago";
-        }
-
-        order.markAsProcessed();
-        orderRepository.save(order);
-        return "OK";
+        System.out.println("Estudiante: " + name + " | Promedio: " + average);
     }
 }
 ```
 
-El método mezcla búsqueda, validación, pago y persistencia con su propio manejo de errores. Retorna `String` para comunicar errores — el llamador debe parsear el string para saber qué ocurrió.
+Esta clase valida datos, calcula el promedio e imprime el resultado. Tres responsabilidades en una sola clase.
 
 ---
 
-### Correcto — flujo limpio con excepciones de dominio
-
-```java
-public class OrderService {
-
-    /**
-     * Procesa una orden de compra.
-     *
-     * @param orderId    identificador de la orden
-     * @param customerId identificador del cliente
-     * @throws OrderNotFoundException    si la orden no existe
-     * @throws CustomerNotFoundException si el cliente no existe
-     * @throws InactiveCustomerException si el cliente no está activo
-     * @throws PaymentFailedException    si el cobro no pudo completarse
-     */
-    public void processOrder(int orderId, int customerId) {
-        Order    order    = findOrderOrThrow(orderId);
-        Customer customer = findActiveCustomerOrThrow(customerId);
-
-        chargeCustomer(customer, order);
-        finalizeOrder(order);
-    }
-
-    private Order findOrderOrThrow(int orderId) {
-        return orderRepository.findById(orderId)
-            .orElseThrow(() -> new OrderNotFoundException(orderId));
-    }
-
-    private Customer findActiveCustomerOrThrow(int customerId) {
-        Customer customer = customerRepository.findById(customerId)
-            .orElseThrow(() -> new CustomerNotFoundException(customerId));
-
-        if (!customer.isActive()) throw new InactiveCustomerException(customerId);
-        return customer;
-    }
-
-    private void chargeCustomer(Customer customer, Order order) {
-        try {
-            paymentGateway.charge(customer, order.getTotal());
-        } catch (GatewayException e) {
-            throw new PaymentFailedException(order.getId(), e);
-        }
-    }
-
-    private void finalizeOrder(Order order) {
-        order.markAsProcessed();
-        orderRepository.save(order);
-    }
-}
-```
-
-El método principal lee como una secuencia de pasos de negocio. Los errores se gestionan en los colaboradores privados y se propagan como excepciones con nombre. El llamador (controlador) decide cómo presentarlos.
-
----
-
-## `Optional` para ausencias legítimas en retornos
-
-Cuando un método puede no encontrar un resultado y eso **no es un error**, `Optional<T>` comunica esa posibilidad en la firma.
-
-### Incorrecto — retornar `null` para ausencia
-
-```java
-// ❌ El llamador no sabe que puede recibir null sin leer el Javadoc
-public User findByEmail(String email) {
-    return userRepository.findByEmail(email);   // puede ser null
-}
-
-// El llamador olvida verificar:
-User user = userService.findByEmail("ana@example.com");
-user.getName();   // NullPointerException
-```
-
-### Correcto — `Optional` hace la posibilidad de ausencia explícita
+### Correcto — una responsabilidad por clase
 
 ```java
 /**
- * Busca un usuario por su dirección de correo.
- *
- * @param email dirección de correo a buscar
- * @return el usuario encontrado, o vacío si no existe
+ * Valida que los datos de un estudiante sean aceptables antes de procesarlos.
  */
-public Optional<User> findByEmail(String email) {
-    return userRepository.findByEmail(email);
-}
-
-// El llamador está obligado por la API a manejar la ausencia:
-userService.findByEmail("ana@example.com")
-    .ifPresent(user -> dashboard.show(user));
-
-// O con valor por defecto:
-User user = userService.findByEmail("ana@example.com")
-    .orElse(User.guest());
-
-// O lanzando si la ausencia es inesperada en ese contexto:
-User user = userService.findByEmail("ana@example.com")
-    .orElseThrow(() -> new UserNotFoundException("ana@example.com"));
-```
-
-> **Regla**: `Optional` solo en **valores de retorno**. No como parámetro de método ni como campo de clase — en esos casos hay mejores alternativas.
-
----
-
-## No usar `Optional` como parámetro
-
-```java
-// ❌ Optional como parámetro obliga al llamador a envolver su valor
-public void createReport(Optional<String> title) { ... }
-
-// El llamador:
-createReport(Optional.of("Reporte mensual"));
-createReport(Optional.empty());    // raro — ¿por qué no pasar null directamente?
-
-// ✅ Sobrecargar el método o usar un valor por defecto
-public void createReport() {
-    createReport("Reporte sin título");
-}
-
-public void createReport(String title) {
-    Objects.requireNonNull(title, "El título no puede ser nulo");
-    // ...
-}
-```
-
----
-
-## No mezclar niveles de error en el mismo `catch`
-
-Un bloque `catch` debe manejar **un tipo de falla**. Agrupar errores de distintos dominios en el mismo `catch` obliga a tomar la misma acción para problemas que tienen distintas causas y soluciones.
-
-```java
-// ❌ Un solo catch para errores de parseo y de escritura — acción uniforme imposible
-try {
-    String content = parseFile(path);
-    writeToDatabase(content);
-} catch (Exception e) {
-    log.error("Algo falló: " + e.getMessage());
-}
-
-// ✅ Cada tipo de error con su manejo específico
-try {
-    String content = parseFile(path);
-    writeToDatabase(content);
-} catch (FileParseException e) {
-    log.error("Formato de archivo inválido en {}: {}", path, e.getMessage());
-    notifyDataTeam(path, e);
-} catch (DatabaseWriteException e) {
-    log.error("No se pudo persistir el contenido de {}: {}", path, e.getMessage());
-    scheduleRetry(path);
-}
-```
-
----
-
-## Señales de violación
-
-| Señal | Descripción |
-|---|---|
-| Método retorna `String` o código de error en vez de lanzar | Usar excepciones de dominio |
-| `null` como señal de "no encontrado" en retornos | Usar `Optional<T>` |
-| `Optional` como parámetro de método | Sobrecargar o usar valor por defecto |
-| `catch (Exception e)` que mezcla errores de distintos dominios | Separar en bloques catch específicos |
-| Lógica de negocio y manejo de error en el mismo método largo | Extraer el manejo a métodos colaboradores |
-| `if (result == null)` después de llamar a un servicio | El servicio debería retornar `Optional` o lanzar |
-
----
-
----
-title: solid-ocp
-impact: HIGH
-tags: solid, ocp, extensibilidad, polimorfismo, diseño
----
-
-## Abierto para extensión, cerrado para modificación
-
-Una clase debe poder incorporar nuevo comportamiento sin que su código existente cambie. Cuando agregar una funcionalidad obliga a modificar una clase que ya funciona, se está violando OCP y se pone en riesgo todo lo que dependía de ella.
-
-La herramienta principal para cumplir OCP en Java es el **polimorfismo**: definir un contrato mediante una interfaz o clase abstracta y agregar comportamiento nuevo creando implementaciones nuevas, no editando las existentes.
-
----
-
-### Incorrecto — agregar comportamiento modifica la clase existente
-
-Cada vez que se incorpora un nuevo tipo de descuento, hay que abrir `DiscountCalculator` y añadir un bloque más al condicional.
-
-```java
-public class DiscountCalculator {
+public class StudentValidator {
 
     /**
-     * Calcula el descuento según el tipo de cliente.
+     * Verifica que el nombre no sea nulo ni vacío.
      *
-     * @param customerType tipo de cliente
-     * @param price        precio base
-     * @return precio con descuento aplicado
+     * @param name nombre del estudiante
+     * @return {@code true} si el nombre es válido
      */
-    public double calculate(String customerType, double price) {
-        if (customerType.equals("REGULAR")) return price * 0.95;
-        if (customerType.equals("PREMIUM")) return price * 0.85;
-        if (customerType.equals("VIP"))     return price * 0.70;
-        return price;
+    public boolean isValidName(String name) {
+        return name != null && !name.isBlank();
+    }
+}
+
+/**
+ * Realiza cálculos académicos sobre las calificaciones de un estudiante.
+ */
+public class GradeCalculator {
+
+    /**
+     * Calcula el promedio de un arreglo de calificaciones.
+     *
+     * @param grades arreglo de calificaciones enteras
+     * @return promedio como valor decimal
+     */
+    public double calculateAverage(int[] grades) {
+        int sum = 0;
+        for (int g : grades) {
+            sum += g;
+        }
+        return (double) sum / grades.length;
+    }
+}
+
+/**
+ * Presenta la información de un estudiante en la salida estándar.
+ */
+public class StudentPrinter {
+
+    /**
+     * Imprime el nombre y promedio del estudiante.
+     *
+     * @param name    nombre del estudiante
+     * @param average promedio calculado
+     */
+    public void print(String name, double average) {
+        System.out.println("Estudiante: " + name + " | Promedio: " + average);
     }
 }
 ```
 
-Agregar un tipo `EMPLOYEE` requiere editar este método. Cada edición es una oportunidad de romper los casos que ya funcionaban.
+Ahora cada clase tiene una sola razón para cambiar: si cambia el formato de salida, solo se toca `StudentPrinter`. Si cambia la fórmula de promedio, solo se toca `GradeCalculator`.
 
 ---
 
-### Correcto — extensión sin modificación
+### Cómo nombrar según responsabilidad única
 
-Se define el contrato una vez. Cada nueva regla de negocio es una clase nueva, no una modificación.
+El nombre de la clase debe completar esta frase sin usar "y" ni "o":
+
+> *"Esta clase es responsable de ___."*
+
+| Nombre problemático | División sugerida |
+|---|---|
+| `UserValidatorSender` | `UserValidator` + `NotificationSender` |
+| `ReportBuilderExporter` | `ReportBuilder` + `ReportExporter` |
+| `FileReaderProcessor` | `FileReader` + `DataProcessor` |
+| `OrderCalculatorPersistor` | `OrderCalculator` + `OrderRepository` |
+
+---
+
+### Correcto — método que orquesta sin implementar
+
+Cuando un método coordina pasos, debe delegar cada paso a un colaborador. No implementa y orquesta al mismo tiempo:
 
 ```java
 /**
- * Contrato para el cálculo de descuentos por tipo de cliente.
+ * Orquesta el flujo completo de registro de un estudiante.
  */
-public interface DiscountPolicy {
+public class StudentRegistrationFlow {
+
+    private final StudentValidator validator;
+    private final GradeCalculator calculator;
+    private final StudentPrinter printer;
 
     /**
-     * Aplica la política de descuento sobre el precio base.
+     * Ejecuta el flujo de registro: valida, calcula e imprime.
      *
-     * @param price precio original
-     * @return precio con el descuento aplicado
+     * @param name   nombre del estudiante
+     * @param grades calificaciones del estudiante
      */
+    public void register(String name, int[] grades) {
+        if (!validator.isValidName(name)) {
+            System.out.println("Nombre inválido");
+            return;
+        }
+        double average = calculator.calculateAverage(grades);
+        printer.print(name, average);
+    }
+}
+```
+
+El método `register` solo conoce el flujo, no la implementación de ningún paso.
+
+---
+
+---
+title: design-yagni
+impact: MEDIUM
+tags: yagni, simplicidad, sobreingenieria, diseño, requisitos
+---
+
+## Implementa lo que el problema de hoy exige, no el de mañana imaginado
+
+YAGNI (*You Aren't Gonna Need It*) establece que no se debe escribir código para funcionalidades que no están en los requisitos actuales. El código especulativo —escrito "por si acaso se necesita en el futuro"— tiene un costo real e inmediato: hay que leerlo, mantenerlo, testearlo y trabajar alrededor de él, aunque nunca se use.
+
+El futuro imaginado raramente coincide con el futuro real. Cuando llegue ese requisito, el contexto habrá cambiado y probablemente el código especulativo necesite ser reescrito de todas formas.
+
+---
+
+### Incorrecto — abstracciones para requisitos que no existen
+
+El requisito actual es calcular el precio de un producto con descuento fijo del 10%.
+
+```java
+// ❌ Se anticipa que habrá múltiples estrategias de descuento
+public interface DiscountStrategy {
     double apply(double price);
 }
 
-/**
- * Descuento estándar para clientes regulares.
- */
-public class RegularDiscount implements DiscountPolicy {
+public class FixedDiscountStrategy implements DiscountStrategy {
+    private final double percentage;
+
+    public FixedDiscountStrategy(double percentage) {
+        this.percentage = percentage;
+    }
 
     @Override
     public double apply(double price) {
-        return price * 0.95;
+        return price * (1 - percentage);
     }
 }
 
-/**
- * Descuento para clientes con membresía premium.
- */
-public class PremiumDiscount implements DiscountPolicy {
-
-    @Override
-    public double apply(double price) {
-        return price * 0.85;
+public class DiscountStrategyFactory {
+    public DiscountStrategy create(String type) {
+        if (type.equals("FIXED")) return new FixedDiscountStrategy(0.10);
+        throw new IllegalArgumentException("Tipo desconocido: " + type);
     }
 }
 
-/**
- * Descuento para clientes VIP con acceso prioritario.
- */
-public class VipDiscount implements DiscountPolicy {
-
-    @Override
-    public double apply(double price) {
-        return price * 0.70;
-    }
-}
-
-/**
- * Calculadora de precios que delega la política a la abstracción inyectada.
- */
 public class PriceCalculator {
+    private final DiscountStrategyFactory factory;
 
-    private final DiscountPolicy discountPolicy;
-
-    /**
-     * Construye la calculadora con la política de descuento a aplicar.
-     *
-     * @param discountPolicy política de descuento activa
-     */
-    public PriceCalculator(DiscountPolicy discountPolicy) {
-        this.discountPolicy = discountPolicy;
-    }
-
-    /**
-     * Calcula el precio final aplicando la política configurada.
-     *
-     * @param price precio base
-     * @return precio con descuento
-     */
-    public double calculateFinalPrice(double price) {
-        return discountPolicy.apply(price);
+    public double calculate(double price, String discountType) {
+        return factory.create(discountType).apply(price);
     }
 }
 ```
 
-Agregar un descuento para empleados es crear `EmployeeDiscount implements DiscountPolicy`. `PriceCalculator` no se toca.
+Cuatro clases para un descuento fijo del 10%. El requisito era una multiplicación.
 
 ---
 
-### Señales de violación
+### Correcto — solo lo que el problema actual exige
 
-| Señal | Descripción |
+```java
+/**
+ * Calcula el precio final de un producto aplicando el descuento estándar.
+ *
+ * @param price precio base del producto
+ * @return precio con el 10% de descuento aplicado
+ */
+public double calculateDiscountedPrice(double price) {
+    return price * 0.90;
+}
+```
+
+Cuando llegue el requisito de múltiples tipos de descuento, se refactoriza con contexto real. Ese momento nunca llega si solo hay un tipo.
+
+---
+
+### Incorrecto — parámetros para casos que no se usan
+
+```java
+/**
+ * Busca usuarios según los filtros proporcionados.
+ *
+ * @param name      nombre a buscar, puede ser nulo
+ * @param email     email a buscar, puede ser nulo
+ * @param role      rol a filtrar, puede ser nulo
+ * @param startDate fecha de inicio, puede ser nula
+ * @param endDate   fecha de fin, puede ser nula
+ * @param isActive  estado activo, puede ser nulo
+ * @param sortBy    campo de ordenamiento, puede ser nulo
+ * @param sortDir   dirección de ordenamiento, puede ser nula
+ */
+public List<User> findUsers(String name, String email, String role,
+                            LocalDate startDate, LocalDate endDate,
+                            Boolean isActive, String sortBy, String sortDir) {
+    // El requisito actual solo usa name e isActive.
+    // Los demás parámetros se agregaron "para cuando se necesiten".
+}
+```
+
+La firma creció por anticipación. Hoy solo se usan dos parámetros. Los otros seis deben mantenerse, documentarse y considerarse en los tests.
+
+---
+
+### Correcto — firma que refleja el requisito actual
+
+```java
+/**
+ * Busca usuarios por nombre con filtro de estado activo.
+ *
+ * @param name     nombre parcial a buscar
+ * @param isActive si es {@code true}, retorna solo usuarios activos
+ * @return lista de usuarios que coinciden con los criterios
+ */
+public List<User> findUsers(String name, boolean isActive) {
+    // implementación directa del requisito actual
+}
+```
+
+Cuando el requisito de filtrar por fecha llegue, se agrega. Con contexto real, la firma correcta será más clara que cualquier suposición de hoy.
+
+---
+
+### Incorrecto — campos en entidades para datos futuros
+
+```java
+public class Product {
+
+    private String name;
+    private double price;
+
+    // ❌ Campos agregados "por si acaso se necesitan"
+    private String barcode;
+    private String qrCode;
+    private String supplier;
+    private String warehouseLocation;
+    private Integer reorderPoint;
+    private Boolean isFeatured;
+    private String seoTitle;
+    private String seoDescription;
+}
+```
+
+### Correcto — la entidad modela solo lo que el sistema actual gestiona
+
+```java
+/**
+ * Representa un producto del catálogo.
+ */
+public class Product {
+
+    private String name;
+    private double price;
+    private String category;
+}
+```
+
+---
+
+### La línea entre YAGNI y diseño responsable
+
+YAGNI no significa ignorar el diseño. Significa no implementar funcionalidad. Hay una diferencia entre los dos:
+
+| Acción | ¿Es YAGNI? |
 |---|---|
-| `if/else` o `switch` sobre un tipo para elegir comportamiento | Cada nuevo tipo requiere modificar el condicional |
-| Método con más de dos ramas de comportamiento por "tipo" | La lógica de extensión está dentro de la clase |
-| Comentarios como `// agregar aquí el nuevo caso` | El diseño anticipa que la clase será modificada |
-| Tests que se rompen al agregar funcionalidad nueva | La extensión afectó código existente |
-
----
-
-### OCP con enums cuando el comportamiento es fijo y acotado
-
-OCP no exige interfaces para todo. Si el conjunto de variantes es cerrado y conocido de antemano, un enum con comportamiento abstracto es más simple y correcto:
-
-```java
-/**
- * Operaciones aritméticas básicas con su comportamiento encapsulado.
- */
-public enum MathOperation {
-
-    ADD {
-        @Override
-        public double apply(double a, double b) { return a + b; }
-    },
-    SUBTRACT {
-        @Override
-        public double apply(double a, double b) { return a - b; }
-    },
-    MULTIPLY {
-        @Override
-        public double apply(double a, double b) { return a * b; }
-    };
-
-    /**
-     * Aplica la operación sobre dos operandos.
-     *
-     * @param a primer operando
-     * @param b segundo operando
-     * @return resultado de la operación
-     */
-    public abstract double apply(double a, double b);
-}
-```
-
-Usa interfaz cuando las variantes crecerán en el tiempo o provienen de módulos distintos. Usa enum cuando son un conjunto fijo y centralizado.
-
----
-
----
-title: solid-dip
-impact: HIGH
-tags: solid, dip, inyeccion-dependencias, abstracciones, acoplamiento
----
-
-## Depender de abstracciones, no de implementaciones concretas
-
-Las clases de alto nivel —las que contienen la lógica de negocio— no deben conocer ni instanciar directamente las clases de bajo nivel —las que hacen el trabajo técnico como persistencia, envío de emails o llamadas a APIs externas—. Ambas deben depender de una abstracción (interfaz) que las desacopla.
-
-Cuando una clase construye sus propias dependencias con `new`, está acoplada a una implementación específica. Cambiar esa implementación obliga a modificar la clase de negocio, que no debería importarle cómo se hace el trabajo técnico.
-
----
-
-### Incorrecto — la clase de negocio instancia su dependencia
-
-```java
-public class OrderService {
-
-    // ❌ Acoplado a la implementación concreta: si cambia la BD, cambia OrderService
-    private final MySqlOrderRepository repository = new MySqlOrderRepository();
-
-    /**
-     * Guarda una orden en el sistema.
-     *
-     * @param order la orden a persistir
-     */
-    public void placeOrder(Order order) {
-        repository.save(order);
-    }
-}
-```
-
-`OrderService` sabe que existe `MySqlOrderRepository`. Si mañana se migra a PostgreSQL o se necesita un repositorio en memoria para tests, hay que modificar `OrderService`.
-
----
-
-### Correcto — depender de la abstracción
-
-```java
-/**
- * Contrato de persistencia para órdenes.
- */
-public interface OrderRepository {
-
-    /**
-     * Persiste una orden en el almacenamiento configurado.
-     *
-     * @param order orden a guardar
-     */
-    void save(Order order);
-
-    /**
-     * Busca una orden por su identificador.
-     *
-     * @param id identificador de la orden
-     * @return la orden encontrada, o vacío si no existe
-     */
-    Optional<Order> findById(int id);
-}
-
-/**
- * Implementación de persistencia con base de datos relacional.
- */
-public class SqlOrderRepository implements OrderRepository {
-
-    @Override
-    public void save(Order order) {
-        System.out.println("Guardando en BD: " + order);
-    }
-
-    @Override
-    public Optional<Order> findById(int id) {
-        return Optional.empty();
-    }
-}
-
-/**
- * Gestiona el ciclo de vida de las órdenes de compra.
- */
-public class OrderService {
-
-    private final OrderRepository repository;
-
-    /**
-     * Construye el servicio con el repositorio a utilizar.
-     *
-     * @param repository implementación de persistencia de órdenes
-     */
-    public OrderService(OrderRepository repository) {
-        this.repository = repository;
-    }
-
-    /**
-     * Registra una nueva orden en el sistema.
-     *
-     * @param order orden a registrar
-     */
-    public void placeOrder(Order order) {
-        repository.save(order);
-    }
-}
-```
-
-`OrderService` solo conoce `OrderRepository`. La implementación concreta se inyecta desde afuera. Cambiar de `SqlOrderRepository` a cualquier otra implementación no toca `OrderService`.
-
----
-
-### DIP en tests — la abstracción habilita el mock
-
-El beneficio más tangible de DIP en el día a día es la capacidad de reemplazar implementaciones reales por mocks en los tests sin modificar nada en la clase bajo prueba:
-
-```java
-// ✅ En tests: se inyecta un repositorio en memoria, no la BD real
-public class InMemoryOrderRepository implements OrderRepository {
-
-    private final List<Order> store = new ArrayList<>();
-
-    @Override
-    public void save(Order order) {
-        store.add(order);
-    }
-
-    @Override
-    public Optional<Order> findById(int id) {
-        return store.stream()
-                .filter(o -> o.getId() == id)
-                .findFirst();
-    }
-}
-
-// El servicio se prueba con la implementación en memoria, sin BD
-OrderRepository repository = new InMemoryOrderRepository();
-OrderService service = new OrderService(repository);
-service.placeOrder(new Order(1, "Laptop"));
-```
-
----
-
-### DIP en múltiples capas
-
-DIP aplica en cada frontera entre capas. No solo entre servicio y repositorio:
-
-```java
-/**
- * Contrato para el envío de notificaciones.
- */
-public interface NotificationSender {
-
-    /**
-     * Envía una notificación al destinatario indicado.
-     *
-     * @param recipient destinatario
-     * @param message   contenido del mensaje
-     */
-    void send(String recipient, String message);
-}
-
-// Implementación real
-public class EmailNotificationSender implements NotificationSender {
-    @Override
-    public void send(String recipient, String message) {
-        System.out.println("Email a " + recipient + ": " + message);
-    }
-}
-
-// Implementación alternativa sin cambiar el servicio
-public class SmsNotificationSender implements NotificationSender {
-    @Override
-    public void send(String recipient, String message) {
-        System.out.println("SMS a " + recipient + ": " + message);
-    }
-}
-
-/**
- * Procesa el registro de nuevos usuarios.
- */
-public class UserRegistrationService {
-
-    private final UserRepository userRepository;
-    private final NotificationSender notificationSender;
-
-    /**
-     * Construye el servicio con sus dependencias.
-     *
-     * @param userRepository      repositorio de usuarios
-     * @param notificationSender  canal de notificación a usar
-     */
-    public UserRegistrationService(UserRepository userRepository,
-                                   NotificationSender notificationSender) {
-        this.userRepository      = userRepository;
-        this.notificationSender  = notificationSender;
-    }
-
-    /**
-     * Registra un usuario y le envía una notificación de bienvenida.
-     *
-     * @param user usuario a registrar
-     */
-    public void register(User user) {
-        userRepository.save(user);
-        notificationSender.send(user.getEmail(), "Bienvenido al sistema");
-    }
-}
-```
-
----
-
-### Señales de violación
-
-| Señal | Descripción |
-|---|---|
-| `new ConcreteClass()` dentro de una clase de negocio | La clase construye su propia dependencia |
-| `import` de una clase concreta de infraestructura en una clase de dominio | Acoplamiento directo entre capas |
-| Imposible escribir un test sin levantar una BD o un servidor | Las dependencias no son sustituibles |
-| Cambiar la tecnología de persistencia requiere editar servicios | La lógica de negocio conoce los detalles técnicos |
-
----
-
----
-title: solid-isp
-impact: HIGH
-tags: solid, isp, interfaces, segregacion, contratos
----
-
-## Ninguna clase debe depender de métodos que no usa
-
-Una interfaz debe describir un contrato cohesivo y mínimo. Cuando una interfaz agrupa operaciones de dominios distintos, obliga a cada implementador a conocer y declarar comportamiento que no le corresponde, aunque sea solo para dejarlo vacío o lanzar una excepción.
-
-La señal más clara de violación ISP es una implementación con métodos que lanzan `UnsupportedOperationException` o que tienen cuerpo vacío `{}` porque "no aplican" para esa clase.
-
----
-
-### Incorrecto — interfaz que agrupa responsabilidades distintas
-
-```java
-public interface Animal {
-
-    /**
-     * Emite el sonido del animal.
-     */
-    void makeSound();
-
-    /**
-     * Hace volar al animal.
-     */
-    void fly();
-
-    /**
-     * Hace nadar al animal.
-     */
-    void swim();
-
-    /**
-     * Hace correr al animal.
-     */
-    void run();
-}
-
-public class Dog implements Animal {
-
-    @Override
-    public void makeSound() {
-        System.out.println("Guau");
-    }
-
-    @Override
-    public void fly() {
-        // ❌ Los perros no vuelan — implementación forzada
-    }
-
-    @Override
-    public void swim() {
-        System.out.println("Nadando");
-    }
-
-    @Override
-    public void run() {
-        System.out.println("Corriendo");
-    }
-}
-
-public class Eagle implements Animal {
-
-    @Override
-    public void makeSound() {
-        System.out.println("Chillido");
-    }
-
-    @Override
-    public void fly() {
-        System.out.println("Volando");
-    }
-
-    @Override
-    public void swim() {
-        // ❌ Las águilas no nadan — implementación forzada
-    }
-
-    @Override
-    public void run() {
-        // ❌ Las águilas no corren — implementación forzada
-    }
-}
-```
-
-Cada implementador carga con métodos que no son suyos.
-
----
-
-### Correcto — interfaces pequeñas y específicas
-
-> **Nota**: `java.lang.Runnable` ya existe en la JDK con un significado distinto (ejecución en hilos).
-> Para evitar conflictos y confusión, usa nombres de dominio específicos como `Walkable` o `Landable`.
-
-```java
-/**
- * Contrato para animales que emiten sonido.
- */
-public interface Soundable {
-
-    /**
-     * Emite el sonido característico del animal.
-     */
-    void makeSound();
-}
-
-/**
- * Contrato para animales capaces de volar.
- */
-public interface Flyable {
-
-    /**
-     * Ejecuta el comportamiento de vuelo.
-     */
-    void fly();
-}
-
-/**
- * Contrato para animales capaces de nadar.
- */
-public interface Swimmable {
-
-    /**
-     * Ejecuta el comportamiento de nado.
-     */
-    void swim();
-}
-
-/**
- * Contrato para animales capaces de caminar o correr en tierra.
- */
-public interface Walkable {
-
-    /**
-     * Ejecuta el comportamiento de desplazamiento terrestre.
-     */
-    void walk();
-}
-
-/**
- * Perro: camina, nada y emite sonido. No vuela.
- */
-public class Dog implements Soundable, Swimmable, Walkable {
-
-    @Override
-    public void makeSound() { System.out.println("Guau"); }
-
-    @Override
-    public void swim() { System.out.println("Nadando"); }
-
-    @Override
-    public void walk() { System.out.println("Corriendo"); }
-}
-
-/**
- * Águila: vuela y emite sonido. No corre ni nada.
- */
-public class Eagle implements Soundable, Flyable {
-
-    @Override
-    public void makeSound() { System.out.println("Chillido"); }
-
-    @Override
-    public void fly() { System.out.println("Volando"); }
-}
-
-/**
- * Pato: vuela, nada, camina y emite sonido.
- */
-public class Duck implements Soundable, Flyable, Swimmable, Walkable {
-
-    @Override
-    public void makeSound() { System.out.println("Cuac"); }
-
-    @Override
-    public void fly() { System.out.println("Volando bajo"); }
-
-    @Override
-    public void swim() { System.out.println("Nadando"); }
-
-    @Override
-    public void walk() { System.out.println("Caminando torpe"); }
-}
-```
-
-Cada clase implementa exactamente los contratos que le corresponden. Ninguna carga con comportamiento ajeno.
-
----
-
-### ISP en capas de servicio
-
-El mismo principio aplica al diseñar servicios. Una interfaz de servicio que agrupa operaciones de dominios distintos fuerza a sus implementadores y a sus consumidores a depender de más de lo que necesitan.
-
-```java
-// ❌ Interfaz de servicio con responsabilidades mezcladas
-public interface UserService {
-    User findById(int id);
-    void createUser(User user);
-    void deleteUser(int id);
-    void sendWelcomeEmail(int userId);      // ← dominio de notificaciones
-    byte[] exportUsersToCsv();             // ← dominio de reportes
-    void resetPassword(String email);      // ← dominio de autenticación
-}
-
-// ✅ Contratos separados por dominio
-public interface UserQueryService {
-    User findById(int id);
-}
-
-public interface UserManagementService {
-    void createUser(User user);
-    void deleteUser(int id);
-}
-
-public interface UserNotificationService {
-    void sendWelcomeEmail(int userId);
-    void resetPassword(String email);
-}
-
-public interface UserReportService {
-    byte[] exportUsersToCsv();
-}
-```
-
-Un controlador que solo consulta usuarios depende únicamente de `UserQueryService`. Un proceso batch que exporta datos depende solo de `UserReportService`. Ninguno arrastra dependencias que no usa.
-
----
-
-### Cuidado con nombres que colisionan con la JDK
-
-Al definir interfaces propias, verificar que el nombre no colisione con tipos de `java.lang`, `java.util` o `java.util.function`:
-
-| Nombre a evitar | Tipo en la JDK | Alternativa de dominio |
-|---|---|---|
-| `Runnable` | `java.lang.Runnable` | `Executable`, `Walkable`, `Landable` |
-| `Callable` | `java.util.concurrent.Callable` | `Invocable`, `Processable` |
-| `Comparable` | `java.lang.Comparable` | Extender directamente `Comparable<T>` |
-| `Iterable` | `java.lang.Iterable` | Extender directamente `Iterable<T>` |
-
----
-
-### Señales de violación
-
-| Señal | Descripción |
-|---|---|
-| Método con cuerpo `{}` vacío en una implementación | El contrato no aplica para esa clase |
-| Método que lanza `UnsupportedOperationException` | La interfaz obliga a declararlo aunque no se use |
-| Interfaz con más de 5-6 métodos de dominios distintos | Probable candidata a ser dividida |
-| Consumidor que inyecta una interfaz y solo llama 1 de 8 métodos | Está dependiendo de más de lo que necesita |
-
----
-
----
-title: solid-lsp
-impact: HIGH
-tags: solid, lsp, herencia, sustitucion, polimorfismo
----
-
-## Una subclase debe poder reemplazar a su clase base sin sorpresas
-
-Si una clase `B` extiende a `A`, cualquier código que trabaje con `A` debe seguir funcionando correctamente cuando recibe un `B` en su lugar, sin comportamientos inesperados, sin excepciones nuevas y sin resultados distintos a los prometidos por el contrato de `A`.
-
-Violar LSP produce el peor tipo de bug: el programa compila, el IDE no advierte nada, pero el comportamiento en tiempo de ejecución es incorrecto solo en ciertos casos.
-
----
-
-### Incorrecto — la subclase rompe el contrato de la clase base
-
-El ejemplo clásico: un cuadrado es matemáticamente un rectángulo, pero modelarlo con herencia viola LSP.
-
-```java
-public class Rectangle {
-
-    protected int width;
-    protected int height;
-
-    /**
-     * Asigna el ancho del rectángulo.
-     *
-     * @param width ancho en píxeles
-     */
-    public void setWidth(int width) {
-        this.width = width;
-    }
-
-    /**
-     * Asigna el alto del rectángulo.
-     *
-     * @param height alto en píxeles
-     */
-    public void setHeight(int height) {
-        this.height = height;
-    }
-
-    /**
-     * Calcula el área del rectángulo.
-     *
-     * @return área en píxeles cuadrados
-     */
-    public int calculateArea() {
-        return width * height;
-    }
-}
-
-public class Square extends Rectangle {
-
-    @Override
-    public void setWidth(int width) {
-        this.width  = width;
-        this.height = width;
-    }
-
-    @Override
-    public void setHeight(int height) {
-        this.width  = height;
-        this.height = height;
-    }
-}
-```
-
-```java
-// Este método funciona perfectamente con Rectangle...
-public void resizeWidth(Rectangle rectangle) {
-    rectangle.setWidth(10);
-    rectangle.setHeight(5);
-    // Se espera área = 50
-    System.out.println(rectangle.calculateArea()); // Rectangle: 50 ✅
-                                                   // Square:    25 ❌ — LSP violado
-}
-```
-
-`Square` sobreescribió el comportamiento de `setWidth` y `setHeight` de forma que rompe la expectativa establecida por `Rectangle`.
-
----
-
-### Correcto — modelar por comportamiento, no por taxonomía
-
-Cuando dos conceptos no comparten el mismo contrato de comportamiento, no deben estar en la misma jerarquía aunque compartan atributos.
-
-```java
-/**
- * Contrato para cualquier figura que pueda calcular su área.
- */
-public interface Shape {
-
-    /**
-     * Calcula el área de la figura.
-     *
-     * @return área en unidades cuadradas
-     */
-    int calculateArea();
-}
-
-/**
- * Rectángulo con ancho y alto independientes.
- */
-public class Rectangle implements Shape {
-
-    private final int width;
-    private final int height;
-
-    /**
-     * Construye un rectángulo con las dimensiones dadas.
-     *
-     * @param width  ancho
-     * @param height alto
-     */
-    public Rectangle(int width, int height) {
-        this.width  = width;
-        this.height = height;
-    }
-
-    @Override
-    public int calculateArea() {
-        return width * height;
-    }
-}
-
-/**
- * Cuadrado definido por un único lado.
- */
-public class Square implements Shape {
-
-    private final int side;
-
-    /**
-     * Construye un cuadrado con el lado dado.
-     *
-     * @param side longitud del lado
-     */
-    public Square(int side) {
-        this.side = side;
-    }
-
-    @Override
-    public int calculateArea() {
-        return side * side;
-    }
-}
-```
-
-Ahora `resizeWidth` trabaja con `Shape` y cualquier implementación cumple el contrato sin sorpresas:
-
-```java
-public void printArea(Shape shape) {
-    System.out.println("Área: " + shape.calculateArea());
-}
-```
-
----
-
-### Señales de violación
-
-| Señal | Descripción |
-|---|---|
-| Subclase lanza excepción en un método que la base no lanza | Rompe el contrato de comportamiento esperado |
-| Subclase ignora o vacía un método heredado con `{}` | La herencia fue forzada; el comportamiento no aplica |
-| Código que verifica `instanceof` antes de operar | El polimorfismo no está funcionando correctamente |
-| Tests de la clase base que fallan con la subclase | Señal directa de violación LSP |
-
----
-
-### Incorrecto — subclase que vacía métodos heredados
-
-```java
-public class Bird {
-
-    /**
-     * Hace volar al ave.
-     */
-    public void fly() {
-        System.out.println("Volando...");
-    }
-}
-
-public class Penguin extends Bird {
-
-    @Override
-    public void fly() {
-        // ❌ Los pingüinos no vuelan — método vaciado
-    }
-}
-```
-
-```java
-// Cualquier código que use Bird espera que fly() haga algo
-public void makeFly(Bird bird) {
-    bird.fly(); // Silencio cuando es Penguin — comportamiento roto
-}
-```
-
-### Correcto — jerarquía que refleja el comportamiento real
-
-```java
-/**
- * Contrato base para todas las aves.
- */
-public abstract class Bird {
-
-    /**
-     * Emite el sonido característico del ave.
-     */
-    public abstract void makeSound();
-}
-
-/**
- * Contrato adicional para aves que pueden volar.
- */
-public interface Flyable {
-
-    /**
-     * Ejecuta el comportamiento de vuelo.
-     */
-    void fly();
-}
-
-/**
- * Ave que puede volar.
- */
-public class Sparrow extends Bird implements Flyable {
-
-    @Override
-    public void makeSound() {
-        System.out.println("Pío pío");
-    }
-
-    @Override
-    public void fly() {
-        System.out.println("Volando rápido");
-    }
-}
-
-/**
- * Ave que no vuela — no implementa Flyable.
- */
-public class Penguin extends Bird {
-
-    @Override
-    public void makeSound() {
-        System.out.println("Graznido");
-    }
-}
-```
-
-La capacidad de volar es un contrato separado. `Penguin` no lo implementa porque no lo tiene, sin necesidad de vaciar ningún método.
+| Crear una interfaz para un servicio aunque hoy solo hay una implementación | No — facilita tests y cumple DIP |
+| Crear una segunda implementación que nadie usa | Sí — es funcionalidad especulativa |
+| Escribir un método `exportToPdf()` que nadie pidió | Sí |
+| Diseñar la clase para que sea fácil agregar `exportToPdf()` después | No — es buen diseño, no código extra |
+| Agregar un campo `futureReserved` en una entidad | Sí |
+
+La estructura del código puede estar preparada para crecer. El código en sí debe existir solo cuando hay un requisito que lo justifica.
 
 ---
 
@@ -3896,6 +2993,415 @@ public class SandboxPaymentGateway implements PaymentGateway {
 ---
 
 ---
+title: java-concurrency
+impact: HIGH
+tags: concurrencia, threads, executors, virtual-threads, CompletableFuture, sincronización, java21
+---
+
+## La concurrencia es complejidad accidental — minimizarla es la primera regla
+
+Antes de introducir hilos, ejecutores o cualquier mecanismo de concurrencia, la pregunta es: **¿es realmente necesario aquí?** La concurrencia tiene un costo permanente en comprensión, depuración y mantenimiento. El modelo más seguro es siempre el código secuencial.
+
+Cuando la concurrencia sí es necesaria —operaciones I/O paralelas, procesamiento de múltiples tareas independientes, reactividad de interfaz, aprovechamiento de múltiples núcleos— Java ofrece herramientas de alto nivel que deben preferirse sobre la gestión manual de hilos.
+
+---
+
+## No crear hilos directamente con `new Thread()`
+
+`Thread` es un recurso del sistema operativo caro de crear y destruir. Crear hilos manualmente mezcla la lógica de negocio con la gestión del ciclo de vida del hilo, impide reutilizar recursos y dificulta el control de errores.
+
+### Incorrecto — gestión manual de hilos
+
+```java
+// ❌ Hilo manual: sin pool, sin control de errores, sin límite de concurrencia
+public void processReports(List<Report> reports) {
+    for (Report report : reports) {
+        new Thread(() -> generateReport(report)).start();
+    }
+}
+```
+
+### Correcto — delegar la gestión a un ExecutorService
+
+```java
+// ✅ Pool de hilos reutilizable con límite de concurrencia controlado
+ExecutorService executor = Executors.newFixedThreadPool(
+    Runtime.getRuntime().availableProcessors()
+);
+
+public void processReports(List<Report> reports) {
+    List<Future<?>> futures = reports.stream()
+        .map(report -> executor.submit(() -> generateReport(report)))
+        .toList();
+
+    for (Future<?> future : futures) {
+        try {
+            future.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException("Processing interrupted", e);
+        } catch (ExecutionException e) {
+            throw new RuntimeException("Report generation failed", e.getCause());
+        }
+    }
+}
+```
+
+---
+
+## Elegir el tipo de ExecutorService correcto
+
+No existe un ExecutorService universal. La elección depende de la naturaleza de las tareas.
+
+| Tipo | Cuándo usarlo |
+|---|---|
+| `newFixedThreadPool(n)` | Tareas CPU-intensivas con concurrencia acotada; `n` = número de núcleos |
+| `newCachedThreadPool()` | Tareas I/O cortas y en ráfagas; escala automáticamente — cuidado con explosión de hilos |
+| `newSingleThreadExecutor()` | Garantizar ejecución secuencial sin gestionar un hilo manualmente |
+| `newScheduledThreadPool(n)` | Tareas periódicas o diferidas en el tiempo |
+| `newVirtualThreadPerTaskExecutor()` | Tareas I/O-bound en Java 21+ — ver sección de hilos virtuales |
+
+### Incorrecto — `newCachedThreadPool` para tareas de larga duración
+
+```java
+// ❌ Puede crear miles de hilos si las tareas tardan y siguen llegando
+ExecutorService executor = Executors.newCachedThreadPool();
+```
+
+### Correcto — pool acotado para tareas de larga duración
+
+```java
+// ✅ Máximo de hilos controlado; las tareas excedentes esperan en la cola
+ExecutorService executor = Executors.newFixedThreadPool(
+    Runtime.getRuntime().availableProcessors() * 2
+);
+```
+
+---
+
+## Ciclo de vida del ExecutorService — siempre cerrarlo
+
+Un `ExecutorService` que no se cierra mantiene sus hilos vivos indefinidamente, impidiendo que la JVM termine.
+
+### Incorrecto — ExecutorService sin cierre
+
+```java
+// ❌ Los hilos del pool quedan vivos aunque el trabajo termine
+public void runBatch() {
+    ExecutorService executor = Executors.newFixedThreadPool(4);
+    tasks.forEach(executor::submit);
+    // executor nunca se cierra
+}
+```
+
+### Correcto — cierre ordenado con try-with-resources (Java 19+) o shutdown explícito
+
+```java
+// ✅ Java 19+ — ExecutorService implementa AutoCloseable
+try (ExecutorService executor = Executors.newFixedThreadPool(4)) {
+    tasks.forEach(executor::submit);
+} // shutdown() + awaitTermination automáticos al salir del bloque
+
+// ✅ Java 17 y anteriores — cierre explícito con timeout
+ExecutorService executor = Executors.newFixedThreadPool(4);
+try {
+    tasks.forEach(executor::submit);
+} finally {
+    executor.shutdown();
+    try {
+        if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
+            executor.shutdownNow();
+        }
+    } catch (InterruptedException e) {
+        executor.shutdownNow();
+        Thread.currentThread().interrupt();
+    }
+}
+```
+
+---
+
+## `CompletableFuture` — composición de tareas asíncronas
+
+`CompletableFuture` permite encadenar, combinar y transformar operaciones asíncronas sin bloquear hilos manualmente. Es la alternativa de alto nivel a `Future.get()` bloqueante.
+
+### Incorrecto — bloquear con `Future.get()` en el hilo llamador
+
+```java
+// ❌ Bloquea el hilo actual esperando el resultado — elimina el beneficio del async
+Future<UserDto> future = executor.submit(() -> fetchUser(userId));
+UserDto user = future.get(); // bloquea aquí
+```
+
+### Correcto — encadenar con `CompletableFuture`
+
+```java
+// ✅ Pipeline asíncrono sin bloquear el hilo llamador
+CompletableFuture.supplyAsync(() -> fetchUser(userId), executor)
+    .thenApply(user -> enrichWithProfile(user))
+    .thenAccept(enrichedUser -> cache.put(enrichedUser.getId(), enrichedUser))
+    .exceptionally(ex -> {
+        log.error("Failed to fetch user: {}", userId, ex);
+        return null;
+    });
+```
+
+### Combinar múltiples futuros
+
+```java
+// ✅ Ejecutar en paralelo y esperar todos los resultados
+CompletableFuture<UserDto> userFuture = CompletableFuture.supplyAsync(() -> fetchUser(userId), executor);
+CompletableFuture<List<Order>> ordersFuture = CompletableFuture.supplyAsync(() -> fetchOrders(userId), executor);
+
+CompletableFuture.allOf(userFuture, ordersFuture).thenRun(() -> {
+    UserDto user = userFuture.join();
+    List<Order> orders = ordersFuture.join();
+    dashboard.render(user, orders);
+});
+
+// ✅ El primero que responda gana (ej. consultar dos réplicas)
+CompletableFuture<Data> result = CompletableFuture.anyOf(replicaA, replicaB)
+    .thenApply(obj -> (Data) obj);
+```
+
+### Siempre especificar el executor en operaciones async
+
+```java
+// ❌ Sin executor usa ForkJoinPool.commonPool() — puede saturar el pool global
+CompletableFuture.supplyAsync(() -> callExternalService());
+
+// ✅ Pool propio con configuración controlada
+CompletableFuture.supplyAsync(() -> callExternalService(), ioExecutor);
+```
+
+---
+
+## Sincronización — preferir abstracciones de alto nivel sobre `synchronized`
+
+`synchronized` funciona, pero es opaco: no comunica intención, no tiene timeout, y puede causar deadlocks si se usa descuidadamente. Las clases de `java.util.concurrent` son más expresivas y seguras.
+
+### Incorrecto — `synchronized` para proteger un contador simple
+
+```java
+// ❌ Más verboso y lento que las alternativas
+private int counter = 0;
+
+public synchronized void increment() {
+    counter++;
+}
+```
+
+### Correcto — `AtomicInteger` para operaciones atómicas simples
+
+```java
+// ✅ Sin bloqueos, más rápido, intención clara
+private final AtomicInteger counter = new AtomicInteger(0);
+
+public void increment() {
+    counter.incrementAndGet();
+}
+```
+
+### `ReentrantLock` cuando se necesita control fino
+
+```java
+// ✅ Lock explícito con intento de adquisición con timeout
+private final ReentrantLock lock = new ReentrantLock();
+
+public boolean processIfAvailable(Order order) {
+    if (lock.tryLock(500, TimeUnit.MILLISECONDS)) {
+        try {
+            return processOrder(order);
+        } finally {
+            lock.unlock(); // siempre en finally
+        }
+    }
+    return false;
+}
+```
+
+### Colecciones concurrentes — no usar colecciones sincronizadas manualmente
+
+```java
+// ❌ Collections.synchronizedMap no es seguro en iteración sin sincronización externa
+Map<String, User> users = Collections.synchronizedMap(new HashMap<>());
+
+// ✅ ConcurrentHashMap para acceso concurrente real
+Map<String, User> users = new ConcurrentHashMap<>();
+
+// ✅ CopyOnWriteArrayList cuando la lectura supera ampliamente a la escritura
+List<EventListener> listeners = new CopyOnWriteArrayList<>();
+```
+
+---
+
+## Hilos virtuales — Java 21+
+
+Los hilos virtuales (`Virtual Threads`) son hilos ligeros gestionados por la JVM, no por el sistema operativo. Pueden crearse en millones sin agotar los recursos del sistema, lo que los hace ideales para **cargas de trabajo I/O-bound**: llamadas a bases de datos, HTTP, sistemas de archivos, colas de mensajes.
+
+**No son una mejora general**: para tareas CPU-bound, los hilos de plataforma siguen siendo el modelo correcto.
+
+### Cuándo usar hilos virtuales
+
+| Tipo de tarea | Modelo correcto |
+|---|---|
+| I/O-bound (JDBC, HTTP, files, sockets) | Hilos virtuales |
+| CPU-bound (cálculo, procesamiento, cifrado) | Hilos de plataforma con `fixedThreadPool` |
+| Mixta con predominancia I/O | Hilos virtuales |
+
+### Crear hilos virtuales
+
+```java
+// ✅ Un hilo virtual por tarea — reemplaza newCachedThreadPool para I/O
+try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+    List<Future<Response>> futures = requests.stream()
+        .map(req -> executor.submit(() -> httpClient.send(req)))
+        .toList();
+
+    for (Future<Response> future : futures) {
+        process(future.get());
+    }
+}
+
+// ✅ Hilo virtual individual para una tarea I/O aislada
+Thread.ofVirtual().name("report-generator").start(() -> generateReport(reportId));
+
+// ✅ Factory para integraciones que aceptan ThreadFactory
+ThreadFactory virtualFactory = Thread.ofVirtual().factory();
+```
+
+### Lo que los hilos virtuales no resuelven
+
+```java
+// ❌ Hilos virtuales con código CPU-bound — no hay ganancia; pueden degradar rendimiento
+try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+    images.forEach(img -> executor.submit(() -> applyHeavyFilter(img))); // CPU-bound
+}
+
+// ✅ CPU-bound sigue necesitando hilos de plataforma acotados
+ExecutorService cpuExecutor = Executors.newFixedThreadPool(
+    Runtime.getRuntime().availableProcessors()
+);
+```
+
+### Pinning — evitar bloquear el carrier thread
+
+Un hilo virtual se "pinea" al hilo de plataforma subyacente (carrier thread) cuando ejecuta código `synchronized` nativo o métodos nativos, anulando su beneficio de escalabilidad.
+
+```java
+// ❌ synchronized pina el carrier thread mientras el hilo virtual espera I/O
+public synchronized String fetchData(String url) {
+    return httpClient.get(url); // I/O dentro de synchronized → pinning
+}
+
+// ✅ ReentrantLock no causa pinning
+private final ReentrantLock lock = new ReentrantLock();
+
+public String fetchData(String url) {
+    String data = httpClient.get(url); // I/O fuera del lock
+    lock.lock();
+    try {
+        return process(data);
+    } finally {
+        lock.unlock();
+    }
+}
+```
+
+### Diagnóstico de pinning en JVM
+
+```bash
+# Detectar eventos de pinning durante tests o ejecución
+-Djdk.tracePinnedThreads=full
+```
+
+---
+
+## Interrupciones — respetar siempre el protocolo
+
+Ignorar `InterruptedException` rompe la capacidad de cancelar tareas de forma cooperativa. La regla es simple: si se captura `InterruptedException`, restaurar el flag antes de salir.
+
+### Incorrecto — tragar la interrupción
+
+```java
+// ❌ La interrupción se pierde; los llamadores no pueden cancelar esta tarea
+try {
+    Thread.sleep(5000);
+} catch (InterruptedException e) {
+    log.warn("Interrupted"); // flag no restaurado
+}
+```
+
+### Correcto — restaurar el flag de interrupción
+
+```java
+// ✅ El flag se restaura; los llamadores pueden reaccionar
+try {
+    Thread.sleep(5000);
+} catch (InterruptedException e) {
+    Thread.currentThread().interrupt(); // restaurar flag
+    throw new RuntimeException("Task was interrupted", e);
+}
+```
+
+---
+
+## Variables compartidas — garantizar visibilidad y atomicidad
+
+### `volatile` — visibilidad sin atomicidad
+
+`volatile` garantiza que los cambios de una variable sean visibles a todos los hilos, pero no hace atómica una operación compuesta como `counter++`.
+
+```java
+// ✅ volatile para un flag de control de ciclo de vida
+private volatile boolean running = true;
+
+public void stop() {
+    running = false; // visible inmediatamente para todos los hilos
+}
+
+// ❌ volatile no hace seguro el incremento compuesto
+private volatile int counter = 0;
+counter++; // no atómico — race condition posible
+
+// ✅ AtomicInteger para operaciones compuestas
+private final AtomicInteger counter = new AtomicInteger(0);
+counter.incrementAndGet();
+```
+
+### Immutabilidad como herramienta de concurrencia
+
+Los objetos inmutables son intrínsecamente seguros para uso concurrente — no necesitan sincronización.
+
+```java
+// ✅ record es inmutable por defecto — compartir entre hilos sin sincronización
+public record Snapshot(Instant timestamp, BigDecimal balance, List<String> tags) {
+    public Snapshot {
+        tags = List.copyOf(tags); // defensa adicional
+    }
+}
+```
+
+---
+
+## Señales de violación
+
+| Señal | Descripción |
+|---|---|
+| `new Thread(runnable).start()` fuera de tests o demos | Usar ExecutorService o hilos virtuales |
+| `ExecutorService` sin `shutdown()` o `try-with-resources` | Fuga de hilos — el pool nunca termina |
+| `Future.get()` sin timeout ni manejo de `InterruptedException` | Puede bloquear indefinidamente |
+| `CompletableFuture.supplyAsync` sin executor explícito | Satura el ForkJoinPool global |
+| `synchronized` en un método que hace I/O | Potencial pinning en Java 21+; considerar `ReentrantLock` |
+| `catch (InterruptedException e) { log.warn(...); }` sin restaurar flag | Cancela la capacidad de interrupción cooperativa |
+| `Collections.synchronizedList/Map` iterado sin bloqueo externo | Race condition en iteración — usar colecciones concurrentes |
+| `newVirtualThreadPerTaskExecutor()` para tareas CPU-bound | Los hilos virtuales no aceleran CPU-bound; usar `fixedThreadPool` |
+| `volatile` en variable con operaciones compuestas (`++`, `+=`) | Usar `AtomicInteger`, `AtomicLong` o `AtomicReference` |
+| `parallelStream()` para lógica I/O | Usa el ForkJoinPool global — preferir `CompletableFuture` con executor propio |
+
+---
+
+---
 title: java-datetime
 impact: HIGH
 tags: fechas, tiempo, localdate, localdatetime, instant, java-time, calendar, date
@@ -4614,6 +4120,299 @@ try {
 | `throw new RuntimeException("mensaje")` sin clase propia | Falta excepción de dominio con nombre expresivo |
 | `throw new Exception(e)` sin preservar la causa | Stack trace original se pierde |
 | Checked exception propagada por 3+ capas sin ser manejada | Candidata a convertirse en unchecked |
+
+---
+
+---
+title: java-functional-design
+impact: MEDIUM
+tags: funcional, java.util.function, lazy-evaluation, consumer, supplier, predicate, function, legibilidad
+---
+
+## `java.util.function` existe para diferir y componer comportamiento, no para reemplazar métodos
+
+Las interfaces funcionales de `java.util.function` —`Consumer`, `Supplier`, `Predicate`, `Function`, `BiFunction` y sus variantes— permiten dos cosas fundamentales: **diferir la ejecución** (lazy evaluation) y **pasar comportamiento como parámetro**. Su uso correcto emerge de una necesidad real: ejecutar algo más tarde, en otro lugar, o solo si hace falta. Usarlas sin esa necesidad complica el código sin aportar nada.
+
+La pregunta correcta antes de introducir una interfaz funcional: **¿necesito diferir esta lógica, pasarla como argumento o componerla con otra?** Si la respuesta es no, un método ordinario es más claro.
+
+---
+
+## `Supplier<T>` — diferir la creación o el cálculo costoso
+
+`Supplier<T>` representa una fuente de valor que aún no se ha evaluado. Su razón de existir es la **evaluación perezosa**: no calcular algo hasta que sea necesario, o no calcularlo si al final no va a usarse.
+
+### Incorrecto — calcular el valor antes de saber si se necesita
+
+```java
+// ❌ El mensaje de error se construye siempre, aunque la condición no se cumpla
+public void validate(User user) {
+    String errorMessage = buildDetailedErrorReport(user); // costoso
+    if (!user.isActive()) {
+        throw new IllegalStateException(errorMessage);
+    }
+}
+```
+
+### Correcto — diferir la construcción del valor hasta que sea necesario
+
+```java
+// ✅ El mensaje solo se construye si la validación falla
+public void validate(User user) {
+    if (!user.isActive()) {
+        throw new IllegalStateException(buildDetailedErrorReport(user));
+    }
+}
+
+// ✅ Cuando el llamador controla el contexto de construcción
+public void validate(User user, Supplier<String> errorMessageSupplier) {
+    if (!user.isActive()) {
+        throw new IllegalStateException(errorMessageSupplier.get());
+    }
+}
+```
+
+`Supplier` en parámetros es útil en métodos de utilidad o librerías que no conocen de antemano cómo construir el valor. En código de dominio propio, diferir con un método privado directo suele ser más claro.
+
+### Señales de uso correcto de `Supplier`
+
+| Situación | ¿Usar `Supplier`? |
+|---|---|
+| Valor costoso que puede no usarse nunca | ✅ Sí |
+| Inicialización diferida de un campo | ✅ Sí, con `Supplier` o referencia a método |
+| Valor que siempre se necesita y es barato de calcular | ❌ No — calcular directamente |
+| Sustituir un método privado sin pasar el método como parámetro | ❌ No — el método privado es más claro |
+
+---
+
+## `Consumer<T>` — ejecutar un efecto sobre un valor
+
+`Consumer<T>` representa una acción que recibe un valor y produce un efecto secundario sin retornar nada. Es el tipo funcional adecuado cuando el llamador quiere decidir **qué hacer** con cada elemento, no qué transformar.
+
+### Incorrecto — `Consumer` que esconde decisiones de control de flujo
+
+```java
+// ❌ El consumer recibe responsabilidad de negocio que no le corresponde
+public void processOrders(List<Order> orders, Consumer<Order> handler) {
+    orders.forEach(order -> {
+        if (order.isValid()) handler.accept(order);
+        else log.warn("Skipping invalid order: {}", order.getId());
+    });
+}
+
+// El llamador pasa un consumer que además valida — roles mezclados
+processOrders(orders, order -> {
+    order.markAsProcessed();
+    repository.save(order);
+    emailService.notify(order.getCustomer());
+});
+```
+
+### Correcto — `Consumer` para un único efecto bien delimitado
+
+```java
+// ✅ El consumer hace exactamente una cosa
+public void processEachOrder(List<Order> validOrders, Consumer<Order> onProcess) {
+    validOrders.forEach(onProcess);
+}
+
+// El llamador decide el efecto; la validación ocurre antes, en otro lugar
+List<Order> validOrders = orders.stream().filter(Order::isValid).toList();
+processEachOrder(validOrders, order -> repository.save(order));
+```
+
+`Consumer` no está pensado para contener lógica de negocio, validaciones ni decisiones de flujo. Cuando el cuerpo del consumer supera dos líneas o contiene `if`, extraer a un método privado con nombre descriptivo y pasar la referencia al método.
+
+```java
+// ❌ Lambda larga que oculta la intención
+orders.forEach(order -> {
+    order.setStatus(Status.PROCESSED);
+    order.setUpdatedAt(Instant.now());
+    repository.save(order);
+    auditLog.record(order.getId(), "processed");
+});
+
+// ✅ Referencia a método con nombre que describe el efecto
+orders.forEach(this::markAndPersistOrder);
+
+private void markAndPersistOrder(Order order) {
+    order.setStatus(Status.PROCESSED);
+    order.setUpdatedAt(Instant.now());
+    repository.save(order);
+    auditLog.record(order.getId(), "processed");
+}
+```
+
+---
+
+## `Predicate<T>` — encapsular una condición reutilizable o componible
+
+`Predicate<T>` es adecuado cuando una condición va a **reutilizarse en varios lugares**, **componerse con otras condiciones** (`and`, `or`, `negate`), o **pasarse como parámetro** a un método genérico de filtrado.
+
+### Incorrecto — `Predicate` para una condición de un solo uso
+
+```java
+// ❌ Sobre-ingeniería: el Predicate no se reutiliza ni compone
+Predicate<User> isActive = user -> user.getStatus() == UserStatus.ACTIVE;
+List<User> active = users.stream().filter(isActive).toList();
+
+// Más claro sin el Predicate intermedio
+List<User> active = users.stream()
+    .filter(user -> user.getStatus() == UserStatus.ACTIVE)
+    .toList();
+
+// O mejor aún, con referencia a método si la clase User tiene el método
+List<User> active = users.stream().filter(User::isActive).toList();
+```
+
+### Correcto — `Predicate` para condiciones reutilizables o compuestas
+
+```java
+// ✅ Los predicados se combinan para construir filtros más específicos
+public final class UserPredicates {
+
+    private UserPredicates() {}
+
+    public static Predicate<User> isActive() {
+        return user -> user.getStatus() == UserStatus.ACTIVE;
+    }
+
+    public static Predicate<User> hasVerifiedEmail() {
+        return user -> user.getEmail() != null && user.isEmailVerified();
+    }
+
+    public static Predicate<User> hasRole(Role role) {
+        return user -> user.getRoles().contains(role);
+    }
+}
+
+// El llamador combina según necesidad
+List<User> eligibleAdmins = users.stream()
+    .filter(isActive().and(hasVerifiedEmail()).and(hasRole(Role.ADMIN)))
+    .toList();
+```
+
+---
+
+## `Function<T, R>` y `BiFunction<T, U, R>` — transformar valores
+
+`Function<T, R>` describe una transformación pura: dado un valor, producir otro. Es adecuado cuando la transformación **varía según el contexto** y el llamador necesita pasarla como argumento.
+
+### Incorrecto — `Function` donde un método ordinario es más claro
+
+```java
+// ❌ Complejidad innecesaria: la función no varía, siempre es la misma
+Function<User, String> toDisplayName = user ->
+    user.getFirstName() + " " + user.getLastName();
+
+List<String> names = users.stream().map(toDisplayName).toList();
+
+// Más simple y más claro
+List<String> names = users.stream().map(User::toDisplayName).toList();
+```
+
+### Correcto — `Function` cuando el comportamiento de transformación es intercambiable
+
+```java
+// ✅ El llamador decide la estrategia de serialización
+public <R> List<R> exportUsers(List<User> users, Function<User, R> serializer) {
+    return users.stream().map(serializer).toList();
+}
+
+// Distintas llamadas usan distintas transformaciones
+List<UserDto> dtos = exportUsers(users, UserDto::from);
+List<String> csvRows = exportUsers(users, CsvFormatter::format);
+List<JsonNode> json = exportUsers(users, JsonSerializer::toNode);
+```
+
+### Composición de funciones
+
+`Function` permite componer transformaciones con `andThen` y `compose`. Solo usar cuando la composición clarifica el flujo; si el resultado es menos legible que un método privado encadenado, elegir el método privado.
+
+```java
+// ✅ Composición cuando los pasos son intercambiables o configurables externamente
+Function<String, String> normalize = String::trim;
+Function<String, String> toUpperCase = String::toUpperCase;
+Function<String, String> normalizeAndUpperCase = normalize.andThen(toUpperCase);
+
+// ❌ Composición cuando un método privado con nombre sería más claro
+Function<Order, Invoice> pipeline = enrichOrder.andThen(calculateTax).andThen(generateInvoice);
+// → Preferir un método privado: Invoice buildInvoice(Order order) { ... }
+```
+
+---
+
+## Lazy evaluation — principios generales
+
+La evaluación perezosa consiste en no ejecutar código hasta que su resultado sea necesario. `java.util.function` la habilita, pero no es la única herramienta.
+
+### Cuándo la evaluación perezosa es valiosa
+
+| Situación | Técnica recomendada |
+|---|---|
+| Cálculo costoso que puede no usarse | `Supplier<T>` o método diferido |
+| Colección grande donde solo se necesitan algunos elementos | `Stream` con operaciones intermedias perezosas |
+| Inicialización costosa de campo no siempre accedido | Inicialización perezosa con `Supplier` o campo nulo + inicialización en getter |
+| Log con interpolación costosa | `log.debug(() -> "Estado: " + buildExpensiveState())` |
+
+### Streams y evaluación perezosa
+
+Las operaciones intermedias de un stream (`filter`, `map`, `flatMap`) son perezosas: no se ejecutan hasta que una operación terminal (`collect`, `findFirst`, `count`) lo solicita. Esto es evaluación perezosa integrada en la plataforma.
+
+```java
+// ✅ Solo se procesan los primeros 10 elementos que pasan el filtro
+// No se filtra ni transforma la colección completa
+List<Invoice> sample = allInvoices.stream()
+    .filter(Invoice::isPending)
+    .map(invoiceService::enrich)  // costoso — solo se llama para los que pasen el filtro
+    .limit(10)
+    .toList();
+```
+
+---
+
+## Cuándo no usar interfaces funcionales de `java.util.function`
+
+| Situación | Por qué no usarlas |
+|---|---|
+| La lógica no varía entre llamadas | Un método privado expresa mejor la intención |
+| El cuerpo supera 2–3 líneas | Extraer a método con nombre; la lambda pierde claridad |
+| Hay efectos secundarios complejos | Un método con nombre documenta mejor el efecto |
+| Se encadenan más de 2–3 funciones | La composición se vuelve difícil de depurar |
+| Se necesita lanzar checked exceptions | Las interfaces funcionales no las declaran; el casting es ruido |
+
+### El caso de las checked exceptions
+
+Las interfaces de `java.util.function` no declaran checked exceptions. Forzarlas produce castings feos o interfaces funcionales propias que pocas veces valen la pena.
+
+```java
+// ❌ Feo — checked exception envuelta en unchecked solo para satisfacer la firma
+Function<Path, String> readFile = path -> {
+    try {
+        return Files.readString(path);
+    } catch (IOException e) {
+        throw new UncheckedIOException(e);
+    }
+};
+
+// ✅ Método privado con la firma correcta
+private String readFile(Path path) throws IOException {
+    return Files.readString(path);
+}
+```
+
+---
+
+## Señales de violación
+
+| Señal | Descripción |
+|---|---|
+| `Consumer` con más de 2–3 líneas de cuerpo | Extraer a método privado y pasar referencia |
+| `Supplier` para un valor siempre necesario y barato | Calcular directamente; no hay nada que diferir |
+| `Predicate` de un solo uso sin composición | Usar lambda inline o referencia a método |
+| `Function` que nunca varía entre llamadas | Reemplazar por método privado |
+| Composición de más de 3 funciones con `andThen`/`compose` | Extraer a método privado con nombre descriptivo |
+| Checked exception envuelta en `RuntimeException` dentro de una lambda | Usar método privado con la firma correcta |
+| `BiFunction` con lógica de negocio extensa | Extraer a clase de dominio con método propio |
 
 ---
 
@@ -6627,6 +6426,167 @@ try (Stream<String> stream = Files.lines(Path.of("large.csv"), StandardCharsets.
 ---
 
 ---
+title: java-static-analysis
+impact: HIGH
+tags: checkstyle, pmd, spotbugs, formatter-maven-plugin, impsort-maven-plugin, calidad, automatización, maven, ci
+---
+
+## El agente aplica las reglas al escribir; el build las hace innegociables
+
+Todas las reglas de esta skill dependen de que el agente (o la persona) las recuerde y las aplique en cada archivo. Un pipeline de Maven que verifica mecánicamente el código no depende de la memoria de nadie: falla el build si una regla se rompe, sin excepción y sin importar quién escribió el código.
+
+Este archivo documenta el stack de cuatro plugins de Maven que automatiza la aplicación de las reglas de esta skill, y qué regla concreta refuerza cada uno. Los archivos de configuración de referencia viven en `config/` dentro de esta skill, listos para copiarse a un proyecto real.
+
+---
+
+## Dos tipos de plugin: los que corrigen y los que solo verifican
+
+| Tipo | Plugins | Fase de Maven | Comportamiento |
+|---|---|---|---|
+| **Autocorrección** | `impsort-maven-plugin`, `formatter-maven-plugin` | `process-sources` (antes de compilar) | Reescriben el archivo `.java` directamente. No fallan el build. |
+| **Verificación (gate)** | `maven-checkstyle-plugin`, `maven-pmd-plugin`, `spotbugs-maven-plugin` | `verify` (después de compilar y testear) | Solo reportan y **rompen el build**. Nunca modifican código. |
+
+El orden importa: si el formateo y el orden de imports se corrigen automáticamente antes de compilar, cuando Checkstyle/PMD/SpotBugs corren en `verify` ya no quedan violaciones triviales de estilo — solo quedan violaciones de diseño o de lógica que sí requieren una decisión humana (o del agente).
+
+El bloque completo `<build><plugins>` con las 5 herramientas configuradas, en el orden correcto, está en `config/pom-plugins-snippet.xml`.
+
+---
+
+## Capa 1 — `impsort-maven-plugin`: orden de imports
+
+Ordena los imports por grupo (`java.` → `javax.` → `jakarta.` → `org.` → `com.`) y **elimina imports no usados** automáticamente, sin intervención manual.
+
+```xml
+<groups>java.,javax.,jakarta.,org.,com.</groups>
+<staticGroups>java,*</staticGroups>
+<removeUnused>true</removeUnused>
+```
+
+Refuerza directamente `rule/java-imports.md`. Como este plugin ya corrige el orden antes de compilar, la regla `ImportOrder` de Checkstyle (ver más abajo) se configura como `warning` en vez de `error`: es una red de seguridad, no la primera línea de defensa.
+
+---
+
+## Capa 2 — `formatter-maven-plugin`: formato consistente
+
+Aplica el perfil `config/eclipse-formatter.xml` a cada archivo antes de compilar. Los ajustes clave del perfil:
+
+| Ajuste | Valor |
+|---|---|
+| Indentación | Tabs (`tabulation.char = tab`), ancho visual 4 |
+| Longitud de línea | 120 columnas (`lineSplit`) |
+| Posición de llaves | Misma línea de apertura — estilo K&R (`brace_position = end_of_line`) |
+
+Con este plugin activo, nunca se discute manualmente indentación, llaves o longitud de línea — ni en revisión de código ni en lo que el agente genera. Es la base física sobre la que se aplican `design-clean-code.md` y `java-comments.md`.
+
+---
+
+## Capa 3 — Checkstyle: sintaxis y convenciones
+
+Primer gate de verificación. Opera sobre el árbol de tokens del archivo fuente — no entiende tipos ni flujo de datos, solo estructura y texto. `severity=error` a nivel global: cualquier violación rompe el build salvo que se indique lo contrario por módulo.
+
+| Módulo de `config/checkstyle.xml` | Refuerza |
+|---|---|
+| `AvoidStarImport`, `RedundantImport`, `UnusedImports` | `rule/java-imports.md` |
+| `IllegalImport` (`Date`, `Calendar`, `SimpleDateFormat`, `Thread`, `Vector`, `Hashtable`...) | `rule/java-datetime.md`, `rule/java-concurrency.md` |
+| `RegexpSinglelineJava` (prohíbe FQN inline) | `rule/java-imports.md` |
+| `VisibilityModifier` (`packageAllowed=false`) | `rule/java-visibility.md` |
+| `EqualsHashCode`, `CovariantEquals`, `StringLiteralEquality` | `rule/java-object-methods.md` |
+| `CyclomaticComplexity` (máx. 10), `MethodLength` (máx. 40, sin contar líneas vacías) | `rule/design-single-responsibility.md` — convierte "un método hace una sola cosa" en un número verificable |
+| `NestedIfDepth` (máx. 3), `NestedTryDepth` (máx. 1) | `rule/design-early-return.md` |
+| `HideUtilityClassConstructor` | `rule/design-clean-code.md` |
+
+`ImportOrder` está declarado con `severity="warning"` a propósito: `impsort-maven-plugin` ya corrigió el orden en `process-sources`, así que si Checkstyle lo detecta en `verify` es señal de que algo se ejecutó fuera de orden, no un error de diseño que deba romper el build.
+
+### Supresiones — la excepción debe justificarse, no ocultarse
+
+`config/checkstyle-suppressions.xml` excluye archivos completos de un check puntual, y los comentarios `CHECKSTYLE:OFF: ReglaX` / `CHECKSTYLE:ON` suprimen tramos específicos dentro de un archivo. Ambos mecanismos son legítimos, pero cada supresión debe llevar un comentario explicando **por qué** es un falso positivo — la misma disciplina que exige `rule/java-comments.md` para cualquier comentario que sobreviva en el código.
+
+```xml
+<!-- ❌ Supresión sin justificación — invita a abusar del mecanismo -->
+<suppress files="LegacyMapper\.java" checks="CyclomaticComplexity" />
+
+<!-- ✅ Supresión justificada -->
+<!-- Ignorar falsos positivos de casteos genéricos en logs de validación -->
+<suppress files="ExtraSchemaValidator\.java" checks="RegexpSinglelineJava" />
+```
+
+---
+
+## Capa 4 — PMD: diseño y semántica estática
+
+PMD analiza el AST (árbol de sintaxis) con contexto semántico, no solo tokens: entiende tipos, herencia y flujo de control. `config/pmd-ruleset.xml` clasifica cada regla en 5 prioridades; `minimumPriority=3` en el plugin significa que **solo las prioridades 1–3 rompen el build**, y 4–5 quedan como reporte informativo.
+
+| Prioridad | Regla destacada | Refuerza |
+|---|---|---|
+| 1 — Crítico | `UseExplicitTypes` | **`rule/typing-no-var.md`** — esta es la aplicación mecánica real de la prohibición de `var` |
+| 1 — Crítico | `AvoidFullyQualifiedNames` (XPath propia del proyecto) | `rule/java-imports.md` |
+| 1 — Crítico | `CloseResource` | `rule/java-resources.md` |
+| 1 — Crítico | `AvoidCatchingNPE`, `EqualsNull`, `NullAssignment` | `rule/design-error-handling.md` |
+| 2 — Alto | `UseTryWithResources` | `rule/java-resources.md` |
+| 2 — Alto | `AvoidThrowingRawExceptionTypes`, `AvoidRethrowingException` | `rule/java-exceptions.md` |
+| 3 — Medio | `TooManyMethods` (>15), `ExcessiveParameterList` (>5) | `rule/design-single-responsibility.md` |
+| 3 — Medio | `AvoidDuplicateLiterals` (>3) | `rule/design-dry.md` |
+| 4 — Bajo (solo reporte) | `GodClass`, `TooManyFields` (>10) | `rule/design-single-responsibility.md` |
+
+Si `typing-no-var.md` alguna vez parece "solo una preferencia de estilo", `UseExplicitTypes` en prioridad 1 es la prueba de que este proyecto la trata como un defecto que rompe el build, al mismo nivel que un recurso sin cerrar.
+
+---
+
+## Capa 5 — SpotBugs: lo que Checkstyle y PMD no pueden ver
+
+SpotBugs analiza **bytecode compilado** con seguimiento de flujo de datos. Es la única capa que detecta condiciones de carrera, rutas donde una variable *es* `null` (no solo *podría* serlo), y ciertos patrones de seguridad — nada de esto es visible en el árbol de sintaxis fuente que usan Checkstyle y PMD.
+
+`config/spotbugs-include.xml` sigue un modelo de **lista blanca**: solo se reportan los patrones declarados explícitamente, organizados en bloques:
+
+| Bloque | Patrones ejemplo | Refuerza |
+|---|---|---|
+| Concurrencia (`MT_CORRECTNESS`) | `IS2_INCONSISTENT_SYNC`, `DC_DOUBLECHECK`, `DL_SYNCHRONIZATION_ON_BOOLEAN` | `rule/java-concurrency.md` |
+| Null pointer (`CORRECTNESS`) | `NP_NULL_ON_SOME_PATH`, `NP_ALWAYS_NULL` | `rule/design-error-handling.md` |
+| Seguridad (`SECURITY`) | `HRS_REQUEST_PARAMETER_TO_HTTP_HEADER`, `PT_RELATIVE_PATH_TRAVERSAL`, `DMI_CONSTANT_DB_PASSWORD` | Sin regla dedicada todavía en esta skill — ver nota abajo |
+| Rendimiento (`PERFORMANCE`) | `SBSC_USE_STRINGBUFFER_CONCATENATION` | `rule/java-strings.md` |
+
+> **Nota**: el bloque de seguridad de `spotbugs-include.xml` es, hoy, la única cobertura de seguridad en toda la skill — no existe un `rule/java-security.md`. Si el proyecto maneja autenticación, entrada de usuario o secretos, vale la pena evaluar si esta skill necesita esa regla dedicada en vez de depender solo del filtro de SpotBugs.
+
+`config/spotbugs-exclude.xml` complementa el include con exclusiones de falsos positivos conocidos (entidades JPA con campos mutables, DTOs con `equals`/`hashCode` generados por Lombok, clases de test). Igual que con Checkstyle, cada exclusión debe tener un comentario que explique por qué es un falso positivo y no una violación real ignorada.
+
+---
+
+## Assets de esta skill — `config/`
+
+| Archivo | Se copia a (ruta esperada por `pom-plugins-snippet.xml`) |
+|---|---|
+| `pom-plugins-snippet.xml` | Bloque `<build><plugins>` — pegar en el `pom.xml` del proyecto |
+| `checkstyle.xml` | `src/main/resources/verification/checkstyle.xml` |
+| `checkstyle-suppressions.xml` | `src/main/resources/verification/checkstyle-suppressions.xml` |
+| `pmd-ruleset.xml` | `src/main/resources/verification/pmd-ruleset.xml` |
+| `spotbugs-include.xml` | `src/main/resources/verification/spotbugs-include.xml` |
+| `spotbugs-exclude.xml` | `src/main/resources/verification/spotbugs-exclude.xml` |
+| `eclipse-formatter.xml` | `src/main/resources/eclipse-formatter.xml` |
+
+---
+
+## Cuándo aplicar esta regla
+
+- **Ejercicio o programa de consola (1–5 clases)**: no aplica — el costo de configurar 5 plugins no se justifica.
+- **Proyecto mediano (6–30 clases)**: aplicar en cuanto el proyecto adopta Maven (ver `rule/java-build-tools.md`). Es el punto natural para instalar el stack completo.
+- **Proyecto grande (30+ clases)**: obligatorio. En este tamaño, depender solo de que el agente "recuerde" las reglas ya no es viable.
+
+---
+
+## Señales de violación
+
+| Señal | Problema |
+|---|---|
+| `mvn verify` pasa pero el código tiene `var`, imports desordenados o `System.out.println` | El stack no está realmente instalado o algún plugin falta en el `pom.xml` |
+| Checkstyle/PMD/SpotBugs corren pero nunca rompen el build | Faltan las `<executions>` con `<phase>verify</phase>` y el `<goal>check</goal>` |
+| El formateo se discute en revisiones de código | `formatter-maven-plugin` no está en el pipeline, o no se ejecuta antes de entregar el código |
+| Un archivo tiene `@SuppressWarnings`, `CHECKSTYLE:OFF` o entradas en `spotbugs-exclude.xml` sin comentario que explique por qué | Supresión no justificada — riesgo de ocultar una violación real |
+| `minimumPriority` de PMD se relajó de 3 a un número mayor sin razón documentada | Se está bajando la exigencia del gate en vez de corregir el código |
+| Un método está bien nombrado pero excede 40 líneas o complejidad ciclomática 10 | `design-single-responsibility.md` no se aplicó a nivel de método, aunque el nombre sea correcto |
+
+---
+
+---
 title: java-streams-and-lambdas
 impact: MEDIUM
 tags: streams, lambdas, funcional, colecciones, legibilidad, java
@@ -7623,3 +7583,979 @@ public class OrderService {
 
 ---
 
+---
+title: solid-dip
+impact: HIGH
+tags: solid, dip, inyeccion-dependencias, abstracciones, acoplamiento
+---
+
+## Depender de abstracciones, no de implementaciones concretas
+
+Las clases de alto nivel —las que contienen la lógica de negocio— no deben conocer ni instanciar directamente las clases de bajo nivel —las que hacen el trabajo técnico como persistencia, envío de emails o llamadas a APIs externas—. Ambas deben depender de una abstracción (interfaz) que las desacopla.
+
+Cuando una clase construye sus propias dependencias con `new`, está acoplada a una implementación específica. Cambiar esa implementación obliga a modificar la clase de negocio, que no debería importarle cómo se hace el trabajo técnico.
+
+---
+
+### Incorrecto — la clase de negocio instancia su dependencia
+
+```java
+public class OrderService {
+
+    // ❌ Acoplado a la implementación concreta: si cambia la BD, cambia OrderService
+    private final MySqlOrderRepository repository = new MySqlOrderRepository();
+
+    /**
+     * Guarda una orden en el sistema.
+     *
+     * @param order la orden a persistir
+     */
+    public void placeOrder(Order order) {
+        repository.save(order);
+    }
+}
+```
+
+`OrderService` sabe que existe `MySqlOrderRepository`. Si mañana se migra a PostgreSQL o se necesita un repositorio en memoria para tests, hay que modificar `OrderService`.
+
+---
+
+### Correcto — depender de la abstracción
+
+```java
+/**
+ * Contrato de persistencia para órdenes.
+ */
+public interface OrderRepository {
+
+    /**
+     * Persiste una orden en el almacenamiento configurado.
+     *
+     * @param order orden a guardar
+     */
+    void save(Order order);
+
+    /**
+     * Busca una orden por su identificador.
+     *
+     * @param id identificador de la orden
+     * @return la orden encontrada, o vacío si no existe
+     */
+    Optional<Order> findById(int id);
+}
+
+/**
+ * Implementación de persistencia con base de datos relacional.
+ */
+public class SqlOrderRepository implements OrderRepository {
+
+    @Override
+    public void save(Order order) {
+        System.out.println("Guardando en BD: " + order);
+    }
+
+    @Override
+    public Optional<Order> findById(int id) {
+        return Optional.empty();
+    }
+}
+
+/**
+ * Gestiona el ciclo de vida de las órdenes de compra.
+ */
+public class OrderService {
+
+    private final OrderRepository repository;
+
+    /**
+     * Construye el servicio con el repositorio a utilizar.
+     *
+     * @param repository implementación de persistencia de órdenes
+     */
+    public OrderService(OrderRepository repository) {
+        this.repository = repository;
+    }
+
+    /**
+     * Registra una nueva orden en el sistema.
+     *
+     * @param order orden a registrar
+     */
+    public void placeOrder(Order order) {
+        repository.save(order);
+    }
+}
+```
+
+`OrderService` solo conoce `OrderRepository`. La implementación concreta se inyecta desde afuera. Cambiar de `SqlOrderRepository` a cualquier otra implementación no toca `OrderService`.
+
+---
+
+### DIP en tests — la abstracción habilita el mock
+
+El beneficio más tangible de DIP en el día a día es la capacidad de reemplazar implementaciones reales por mocks en los tests sin modificar nada en la clase bajo prueba:
+
+```java
+// ✅ En tests: se inyecta un repositorio en memoria, no la BD real
+public class InMemoryOrderRepository implements OrderRepository {
+
+    private final List<Order> store = new ArrayList<>();
+
+    @Override
+    public void save(Order order) {
+        store.add(order);
+    }
+
+    @Override
+    public Optional<Order> findById(int id) {
+        return store.stream()
+                .filter(o -> o.getId() == id)
+                .findFirst();
+    }
+}
+
+// El servicio se prueba con la implementación en memoria, sin BD
+OrderRepository repository = new InMemoryOrderRepository();
+OrderService service = new OrderService(repository);
+service.placeOrder(new Order(1, "Laptop"));
+```
+
+---
+
+### DIP en múltiples capas
+
+DIP aplica en cada frontera entre capas. No solo entre servicio y repositorio:
+
+```java
+/**
+ * Contrato para el envío de notificaciones.
+ */
+public interface NotificationSender {
+
+    /**
+     * Envía una notificación al destinatario indicado.
+     *
+     * @param recipient destinatario
+     * @param message   contenido del mensaje
+     */
+    void send(String recipient, String message);
+}
+
+// Implementación real
+public class EmailNotificationSender implements NotificationSender {
+    @Override
+    public void send(String recipient, String message) {
+        System.out.println("Email a " + recipient + ": " + message);
+    }
+}
+
+// Implementación alternativa sin cambiar el servicio
+public class SmsNotificationSender implements NotificationSender {
+    @Override
+    public void send(String recipient, String message) {
+        System.out.println("SMS a " + recipient + ": " + message);
+    }
+}
+
+/**
+ * Procesa el registro de nuevos usuarios.
+ */
+public class UserRegistrationService {
+
+    private final UserRepository userRepository;
+    private final NotificationSender notificationSender;
+
+    /**
+     * Construye el servicio con sus dependencias.
+     *
+     * @param userRepository      repositorio de usuarios
+     * @param notificationSender  canal de notificación a usar
+     */
+    public UserRegistrationService(UserRepository userRepository,
+                                   NotificationSender notificationSender) {
+        this.userRepository      = userRepository;
+        this.notificationSender  = notificationSender;
+    }
+
+    /**
+     * Registra un usuario y le envía una notificación de bienvenida.
+     *
+     * @param user usuario a registrar
+     */
+    public void register(User user) {
+        userRepository.save(user);
+        notificationSender.send(user.getEmail(), "Bienvenido al sistema");
+    }
+}
+```
+
+---
+
+### Señales de violación
+
+| Señal | Descripción |
+|---|---|
+| `new ConcreteClass()` dentro de una clase de negocio | La clase construye su propia dependencia |
+| `import` de una clase concreta de infraestructura en una clase de dominio | Acoplamiento directo entre capas |
+| Imposible escribir un test sin levantar una BD o un servidor | Las dependencias no son sustituibles |
+| Cambiar la tecnología de persistencia requiere editar servicios | La lógica de negocio conoce los detalles técnicos |
+
+---
+
+---
+title: solid-isp
+impact: HIGH
+tags: solid, isp, interfaces, segregacion, contratos
+---
+
+## Ninguna clase debe depender de métodos que no usa
+
+Una interfaz debe describir un contrato cohesivo y mínimo. Cuando una interfaz agrupa operaciones de dominios distintos, obliga a cada implementador a conocer y declarar comportamiento que no le corresponde, aunque sea solo para dejarlo vacío o lanzar una excepción.
+
+La señal más clara de violación ISP es una implementación con métodos que lanzan `UnsupportedOperationException` o que tienen cuerpo vacío `{}` porque "no aplican" para esa clase.
+
+---
+
+### Incorrecto — interfaz que agrupa responsabilidades distintas
+
+```java
+public interface Animal {
+
+    /**
+     * Emite el sonido del animal.
+     */
+    void makeSound();
+
+    /**
+     * Hace volar al animal.
+     */
+    void fly();
+
+    /**
+     * Hace nadar al animal.
+     */
+    void swim();
+
+    /**
+     * Hace correr al animal.
+     */
+    void run();
+}
+
+public class Dog implements Animal {
+
+    @Override
+    public void makeSound() {
+        System.out.println("Guau");
+    }
+
+    @Override
+    public void fly() {
+        // ❌ Los perros no vuelan — implementación forzada
+    }
+
+    @Override
+    public void swim() {
+        System.out.println("Nadando");
+    }
+
+    @Override
+    public void run() {
+        System.out.println("Corriendo");
+    }
+}
+
+public class Eagle implements Animal {
+
+    @Override
+    public void makeSound() {
+        System.out.println("Chillido");
+    }
+
+    @Override
+    public void fly() {
+        System.out.println("Volando");
+    }
+
+    @Override
+    public void swim() {
+        // ❌ Las águilas no nadan — implementación forzada
+    }
+
+    @Override
+    public void run() {
+        // ❌ Las águilas no corren — implementación forzada
+    }
+}
+```
+
+Cada implementador carga con métodos que no son suyos.
+
+---
+
+### Correcto — interfaces pequeñas y específicas
+
+> **Nota**: `java.lang.Runnable` ya existe en la JDK con un significado distinto (ejecución en hilos).
+> Para evitar conflictos y confusión, usa nombres de dominio específicos como `Walkable` o `Landable`.
+
+```java
+/**
+ * Contrato para animales que emiten sonido.
+ */
+public interface Soundable {
+
+    /**
+     * Emite el sonido característico del animal.
+     */
+    void makeSound();
+}
+
+/**
+ * Contrato para animales capaces de volar.
+ */
+public interface Flyable {
+
+    /**
+     * Ejecuta el comportamiento de vuelo.
+     */
+    void fly();
+}
+
+/**
+ * Contrato para animales capaces de nadar.
+ */
+public interface Swimmable {
+
+    /**
+     * Ejecuta el comportamiento de nado.
+     */
+    void swim();
+}
+
+/**
+ * Contrato para animales capaces de caminar o correr en tierra.
+ */
+public interface Walkable {
+
+    /**
+     * Ejecuta el comportamiento de desplazamiento terrestre.
+     */
+    void walk();
+}
+
+/**
+ * Perro: camina, nada y emite sonido. No vuela.
+ */
+public class Dog implements Soundable, Swimmable, Walkable {
+
+    @Override
+    public void makeSound() { System.out.println("Guau"); }
+
+    @Override
+    public void swim() { System.out.println("Nadando"); }
+
+    @Override
+    public void walk() { System.out.println("Corriendo"); }
+}
+
+/**
+ * Águila: vuela y emite sonido. No corre ni nada.
+ */
+public class Eagle implements Soundable, Flyable {
+
+    @Override
+    public void makeSound() { System.out.println("Chillido"); }
+
+    @Override
+    public void fly() { System.out.println("Volando"); }
+}
+
+/**
+ * Pato: vuela, nada, camina y emite sonido.
+ */
+public class Duck implements Soundable, Flyable, Swimmable, Walkable {
+
+    @Override
+    public void makeSound() { System.out.println("Cuac"); }
+
+    @Override
+    public void fly() { System.out.println("Volando bajo"); }
+
+    @Override
+    public void swim() { System.out.println("Nadando"); }
+
+    @Override
+    public void walk() { System.out.println("Caminando torpe"); }
+}
+```
+
+Cada clase implementa exactamente los contratos que le corresponden. Ninguna carga con comportamiento ajeno.
+
+---
+
+### ISP en capas de servicio
+
+El mismo principio aplica al diseñar servicios. Una interfaz de servicio que agrupa operaciones de dominios distintos fuerza a sus implementadores y a sus consumidores a depender de más de lo que necesitan.
+
+```java
+// ❌ Interfaz de servicio con responsabilidades mezcladas
+public interface UserService {
+    User findById(int id);
+    void createUser(User user);
+    void deleteUser(int id);
+    void sendWelcomeEmail(int userId);      // ← dominio de notificaciones
+    byte[] exportUsersToCsv();             // ← dominio de reportes
+    void resetPassword(String email);      // ← dominio de autenticación
+}
+
+// ✅ Contratos separados por dominio
+public interface UserQueryService {
+    User findById(int id);
+}
+
+public interface UserManagementService {
+    void createUser(User user);
+    void deleteUser(int id);
+}
+
+public interface UserNotificationService {
+    void sendWelcomeEmail(int userId);
+    void resetPassword(String email);
+}
+
+public interface UserReportService {
+    byte[] exportUsersToCsv();
+}
+```
+
+Un controlador que solo consulta usuarios depende únicamente de `UserQueryService`. Un proceso batch que exporta datos depende solo de `UserReportService`. Ninguno arrastra dependencias que no usa.
+
+---
+
+### Cuidado con nombres que colisionan con la JDK
+
+Al definir interfaces propias, verificar que el nombre no colisione con tipos de `java.lang`, `java.util` o `java.util.function`:
+
+| Nombre a evitar | Tipo en la JDK | Alternativa de dominio |
+|---|---|---|
+| `Runnable` | `java.lang.Runnable` | `Executable`, `Walkable`, `Landable` |
+| `Callable` | `java.util.concurrent.Callable` | `Invocable`, `Processable` |
+| `Comparable` | `java.lang.Comparable` | Extender directamente `Comparable<T>` |
+| `Iterable` | `java.lang.Iterable` | Extender directamente `Iterable<T>` |
+
+---
+
+### Señales de violación
+
+| Señal | Descripción |
+|---|---|
+| Método con cuerpo `{}` vacío en una implementación | El contrato no aplica para esa clase |
+| Método que lanza `UnsupportedOperationException` | La interfaz obliga a declararlo aunque no se use |
+| Interfaz con más de 5-6 métodos de dominios distintos | Probable candidata a ser dividida |
+| Consumidor que inyecta una interfaz y solo llama 1 de 8 métodos | Está dependiendo de más de lo que necesita |
+
+---
+
+---
+title: solid-lsp
+impact: HIGH
+tags: solid, lsp, herencia, sustitucion, polimorfismo
+---
+
+## Una subclase debe poder reemplazar a su clase base sin sorpresas
+
+Si una clase `B` extiende a `A`, cualquier código que trabaje con `A` debe seguir funcionando correctamente cuando recibe un `B` en su lugar, sin comportamientos inesperados, sin excepciones nuevas y sin resultados distintos a los prometidos por el contrato de `A`.
+
+Violar LSP produce el peor tipo de bug: el programa compila, el IDE no advierte nada, pero el comportamiento en tiempo de ejecución es incorrecto solo en ciertos casos.
+
+---
+
+### Incorrecto — la subclase rompe el contrato de la clase base
+
+El ejemplo clásico: un cuadrado es matemáticamente un rectángulo, pero modelarlo con herencia viola LSP.
+
+```java
+public class Rectangle {
+
+    protected int width;
+    protected int height;
+
+    /**
+     * Asigna el ancho del rectángulo.
+     *
+     * @param width ancho en píxeles
+     */
+    public void setWidth(int width) {
+        this.width = width;
+    }
+
+    /**
+     * Asigna el alto del rectángulo.
+     *
+     * @param height alto en píxeles
+     */
+    public void setHeight(int height) {
+        this.height = height;
+    }
+
+    /**
+     * Calcula el área del rectángulo.
+     *
+     * @return área en píxeles cuadrados
+     */
+    public int calculateArea() {
+        return width * height;
+    }
+}
+
+public class Square extends Rectangle {
+
+    @Override
+    public void setWidth(int width) {
+        this.width  = width;
+        this.height = width;
+    }
+
+    @Override
+    public void setHeight(int height) {
+        this.width  = height;
+        this.height = height;
+    }
+}
+```
+
+```java
+// Este método funciona perfectamente con Rectangle...
+public void resizeWidth(Rectangle rectangle) {
+    rectangle.setWidth(10);
+    rectangle.setHeight(5);
+    // Se espera área = 50
+    System.out.println(rectangle.calculateArea()); // Rectangle: 50 ✅
+                                                   // Square:    25 ❌ — LSP violado
+}
+```
+
+`Square` sobreescribió el comportamiento de `setWidth` y `setHeight` de forma que rompe la expectativa establecida por `Rectangle`.
+
+---
+
+### Correcto — modelar por comportamiento, no por taxonomía
+
+Cuando dos conceptos no comparten el mismo contrato de comportamiento, no deben estar en la misma jerarquía aunque compartan atributos.
+
+```java
+/**
+ * Contrato para cualquier figura que pueda calcular su área.
+ */
+public interface Shape {
+
+    /**
+     * Calcula el área de la figura.
+     *
+     * @return área en unidades cuadradas
+     */
+    int calculateArea();
+}
+
+/**
+ * Rectángulo con ancho y alto independientes.
+ */
+public class Rectangle implements Shape {
+
+    private final int width;
+    private final int height;
+
+    /**
+     * Construye un rectángulo con las dimensiones dadas.
+     *
+     * @param width  ancho
+     * @param height alto
+     */
+    public Rectangle(int width, int height) {
+        this.width  = width;
+        this.height = height;
+    }
+
+    @Override
+    public int calculateArea() {
+        return width * height;
+    }
+}
+
+/**
+ * Cuadrado definido por un único lado.
+ */
+public class Square implements Shape {
+
+    private final int side;
+
+    /**
+     * Construye un cuadrado con el lado dado.
+     *
+     * @param side longitud del lado
+     */
+    public Square(int side) {
+        this.side = side;
+    }
+
+    @Override
+    public int calculateArea() {
+        return side * side;
+    }
+}
+```
+
+Ahora `resizeWidth` trabaja con `Shape` y cualquier implementación cumple el contrato sin sorpresas:
+
+```java
+public void printArea(Shape shape) {
+    System.out.println("Área: " + shape.calculateArea());
+}
+```
+
+---
+
+### Señales de violación
+
+| Señal | Descripción |
+|---|---|
+| Subclase lanza excepción en un método que la base no lanza | Rompe el contrato de comportamiento esperado |
+| Subclase ignora o vacía un método heredado con `{}` | La herencia fue forzada; el comportamiento no aplica |
+| Código que verifica `instanceof` antes de operar | El polimorfismo no está funcionando correctamente |
+| Tests de la clase base que fallan con la subclase | Señal directa de violación LSP |
+
+---
+
+### Incorrecto — subclase que vacía métodos heredados
+
+```java
+public class Bird {
+
+    /**
+     * Hace volar al ave.
+     */
+    public void fly() {
+        System.out.println("Volando...");
+    }
+}
+
+public class Penguin extends Bird {
+
+    @Override
+    public void fly() {
+        // ❌ Los pingüinos no vuelan — método vaciado
+    }
+}
+```
+
+```java
+// Cualquier código que use Bird espera que fly() haga algo
+public void makeFly(Bird bird) {
+    bird.fly(); // Silencio cuando es Penguin — comportamiento roto
+}
+```
+
+### Correcto — jerarquía que refleja el comportamiento real
+
+```java
+/**
+ * Contrato base para todas las aves.
+ */
+public abstract class Bird {
+
+    /**
+     * Emite el sonido característico del ave.
+     */
+    public abstract void makeSound();
+}
+
+/**
+ * Contrato adicional para aves que pueden volar.
+ */
+public interface Flyable {
+
+    /**
+     * Ejecuta el comportamiento de vuelo.
+     */
+    void fly();
+}
+
+/**
+ * Ave que puede volar.
+ */
+public class Sparrow extends Bird implements Flyable {
+
+    @Override
+    public void makeSound() {
+        System.out.println("Pío pío");
+    }
+
+    @Override
+    public void fly() {
+        System.out.println("Volando rápido");
+    }
+}
+
+/**
+ * Ave que no vuela — no implementa Flyable.
+ */
+public class Penguin extends Bird {
+
+    @Override
+    public void makeSound() {
+        System.out.println("Graznido");
+    }
+}
+```
+
+La capacidad de volar es un contrato separado. `Penguin` no lo implementa porque no lo tiene, sin necesidad de vaciar ningún método.
+
+---
+
+---
+title: solid-ocp
+impact: HIGH
+tags: solid, ocp, extensibilidad, polimorfismo, diseño
+---
+
+## Abierto para extensión, cerrado para modificación
+
+Una clase debe poder incorporar nuevo comportamiento sin que su código existente cambie. Cuando agregar una funcionalidad obliga a modificar una clase que ya funciona, se está violando OCP y se pone en riesgo todo lo que dependía de ella.
+
+La herramienta principal para cumplir OCP en Java es el **polimorfismo**: definir un contrato mediante una interfaz o clase abstracta y agregar comportamiento nuevo creando implementaciones nuevas, no editando las existentes.
+
+---
+
+### Incorrecto — agregar comportamiento modifica la clase existente
+
+Cada vez que se incorpora un nuevo tipo de descuento, hay que abrir `DiscountCalculator` y añadir un bloque más al condicional.
+
+```java
+public class DiscountCalculator {
+
+    /**
+     * Calcula el descuento según el tipo de cliente.
+     *
+     * @param customerType tipo de cliente
+     * @param price        precio base
+     * @return precio con descuento aplicado
+     */
+    public double calculate(String customerType, double price) {
+        if (customerType.equals("REGULAR")) return price * 0.95;
+        if (customerType.equals("PREMIUM")) return price * 0.85;
+        if (customerType.equals("VIP"))     return price * 0.70;
+        return price;
+    }
+}
+```
+
+Agregar un tipo `EMPLOYEE` requiere editar este método. Cada edición es una oportunidad de romper los casos que ya funcionaban.
+
+---
+
+### Correcto — extensión sin modificación
+
+Se define el contrato una vez. Cada nueva regla de negocio es una clase nueva, no una modificación.
+
+```java
+/**
+ * Contrato para el cálculo de descuentos por tipo de cliente.
+ */
+public interface DiscountPolicy {
+
+    /**
+     * Aplica la política de descuento sobre el precio base.
+     *
+     * @param price precio original
+     * @return precio con el descuento aplicado
+     */
+    double apply(double price);
+}
+
+/**
+ * Descuento estándar para clientes regulares.
+ */
+public class RegularDiscount implements DiscountPolicy {
+
+    @Override
+    public double apply(double price) {
+        return price * 0.95;
+    }
+}
+
+/**
+ * Descuento para clientes con membresía premium.
+ */
+public class PremiumDiscount implements DiscountPolicy {
+
+    @Override
+    public double apply(double price) {
+        return price * 0.85;
+    }
+}
+
+/**
+ * Descuento para clientes VIP con acceso prioritario.
+ */
+public class VipDiscount implements DiscountPolicy {
+
+    @Override
+    public double apply(double price) {
+        return price * 0.70;
+    }
+}
+
+/**
+ * Calculadora de precios que delega la política a la abstracción inyectada.
+ */
+public class PriceCalculator {
+
+    private final DiscountPolicy discountPolicy;
+
+    /**
+     * Construye la calculadora con la política de descuento a aplicar.
+     *
+     * @param discountPolicy política de descuento activa
+     */
+    public PriceCalculator(DiscountPolicy discountPolicy) {
+        this.discountPolicy = discountPolicy;
+    }
+
+    /**
+     * Calcula el precio final aplicando la política configurada.
+     *
+     * @param price precio base
+     * @return precio con descuento
+     */
+    public double calculateFinalPrice(double price) {
+        return discountPolicy.apply(price);
+    }
+}
+```
+
+Agregar un descuento para empleados es crear `EmployeeDiscount implements DiscountPolicy`. `PriceCalculator` no se toca.
+
+---
+
+### Señales de violación
+
+| Señal | Descripción |
+|---|---|
+| `if/else` o `switch` sobre un tipo para elegir comportamiento | Cada nuevo tipo requiere modificar el condicional |
+| Método con más de dos ramas de comportamiento por "tipo" | La lógica de extensión está dentro de la clase |
+| Comentarios como `// agregar aquí el nuevo caso` | El diseño anticipa que la clase será modificada |
+| Tests que se rompen al agregar funcionalidad nueva | La extensión afectó código existente |
+
+---
+
+### OCP con enums cuando el comportamiento es fijo y acotado
+
+OCP no exige interfaces para todo. Si el conjunto de variantes es cerrado y conocido de antemano, un enum con comportamiento abstracto es más simple y correcto:
+
+```java
+/**
+ * Operaciones aritméticas básicas con su comportamiento encapsulado.
+ */
+public enum MathOperation {
+
+    ADD {
+        @Override
+        public double apply(double a, double b) { return a + b; }
+    },
+    SUBTRACT {
+        @Override
+        public double apply(double a, double b) { return a - b; }
+    },
+    MULTIPLY {
+        @Override
+        public double apply(double a, double b) { return a * b; }
+    };
+
+    /**
+     * Aplica la operación sobre dos operandos.
+     *
+     * @param a primer operando
+     * @param b segundo operando
+     * @return resultado de la operación
+     */
+    public abstract double apply(double a, double b);
+}
+```
+
+Usa interfaz cuando las variantes crecerán en el tiempo o provienen de módulos distintos. Usa enum cuando son un conjunto fijo y centralizado.
+
+---
+
+---
+title: typing-no-var
+impact: MEDIUM
+tags: tipado, legibilidad, java21, estilo
+---
+
+## Prohibido `var` — siempre tipado explícito
+
+La palabra clave `var` (inferencia de tipo local, Java 10+) está **prohibida** en todo el proyecto. Toda declaración de variable debe tener su tipo explícito. Esto aplica sin excepción a variables locales, parámetros de lambdas, y bucles `for`.
+
+### Por qué no `var` en este proyecto
+
+`var` sacrifica legibilidad en favor de brevedad. En un proyecto con múltiples capas, entidades JPA, genéricos (`List<RequestCategory>`, `Map<ServiceCategory, List<Service>>`), y colaboradores de distintos niveles, el tipo explícito permite entender el flujo de datos sin necesidad de navegar a la declaración del método que lo devuelve.
+
+### Incorrecto
+
+```java
+// ❌ var oculta el tipo de retorno — el lector debe inferirlo del método
+var client = clientRepository.findById(dto.clientId())
+        .orElseThrow(() -> new ResourceNotFoundException("Cliente no encontrado."));
+
+// ❌ var en colección genérica — ambiguo sin conocer el repositorio
+var scenarios = request.getQuoteScenarios();
+
+// ❌ var en un Map con tipos complejos — completamente ilegible
+var groupedMap = allServices.stream()
+        .collect(Collectors.groupingBy(Service::getCategory));
+
+// ❌ var en bucle foreach
+for (var rs : request.getRequestServices()) {
+    // ...
+}
+
+// ❌ var con BigDecimal — pérdida del tipo numérico exacto
+var totalBase = request.getRequestServices().stream()
+        .map(rs -> rs.getBasePrice().multiply(new BigDecimal(rs.getQuantity())))
+        .reduce(BigDecimal.ZERO, BigDecimal::add);
+```
+
+### Correcto
+
+```java
+// ✅ Tipo explícito: el lector sabe que es un Client sin consultar el repositorio
+Client client = clientRepository.findById(dto.clientId())
+        .orElseThrow(() -> new ResourceNotFoundException("Cliente no encontrado."));
+
+// ✅ Tipo explícito en colección
+List<QuoteScenario> scenarios = request.getQuoteScenarios();
+
+// ✅ Map con tipos completos — sin ambigüedad
+Map<ServiceCategory, List<Service>> groupedMap = allServices.stream()
+        .collect(Collectors.groupingBy(Service::getCategory));
+
+// ✅ Tipo explícito en bucle foreach
+for (RequestService rs : request.getRequestServices()) {
+    WorkService ws = new WorkService();
+    ws.setWork(savedWork);
+    ws.setService(rs.getService());
+}
+
+// ✅ BigDecimal explícito
+BigDecimal totalBase = request.getRequestServices().stream()
+        .map(rs -> rs.getBasePrice().multiply(new BigDecimal(rs.getQuantity())))
+        .reduce(BigDecimal.ZERO, BigDecimal::add);
+```
+
+### Contextos donde el tipo explícito es especialmente importante
+
+- Retornos de repositorios JPA (`Optional<T>`, `List<T>`, entidades)
+- Streams y colecciones con genéricos anidados
+- Operaciones con `BigDecimal`, `LocalDateTime`, `UUID`
+- Variables de estado en lógica de negocio (`WorkStatus`, `RequestStatus`)
+- Cualquier objeto que luego se pase a otro método — el tipo documenta la intención

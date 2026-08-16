@@ -14,13 +14,14 @@ O instalar manualmente: descarga `java-best-practices.zip` y descomprímelo en e
 
 ## Qué incluye
 
-33 reglas organizadas por categoría:
+37 reglas organizadas por categoría:
 
 | Categoría | Reglas |
 |---|---|
 | **Clean Code / Design** | `design-clean-code`, `design-single-responsibility`, `design-early-return`, `design-dry`, `design-kiss`, `design-yagni`, `design-composition-over-inheritance`, `design-law-of-demeter`, `design-error-handling` |
 | **SOLID** | `solid-ocp`, `solid-dip`, `solid-isp`, `solid-lsp` |
-| **Java** | `java-build-tools`, `java-code-language`, `java-collections`, `java-comments`, `java-datetime`, `java-dto-records`, `java-exceptions`, `java-generics`, `java-immutability`, `java-imports`, `java-logging`, `java-lombok`, `java-naming-conventions`, `java-object-methods`, `java-project-structure`, `java-resources`, `java-streams-and-lambdas`, `java-strings`, `java-ternary-operator`, `java-visibility` |
+| **Java** | `java-build-tools`, `java-code-language`, `java-collections`, `java-comments`, `java-concurrency`, `java-datetime`, `java-dto-records`, `java-exceptions`, `java-functional-design`, `java-generics`, `java-immutability`, `java-imports`, `java-logging`, `java-lombok`, `java-naming-conventions`, `java-object-methods`, `java-project-structure`, `java-resources`, `java-streams-and-lambdas`, `java-strings`, `java-ternary-operator`, `java-visibility`, `typing-no-var` |
+| **Automatización (Maven)** | `java-static-analysis` — Checkstyle, PMD, SpotBugs, formatter-maven-plugin, impsort-maven-plugin |
 
 Cada regla incluye:
 
@@ -31,7 +32,7 @@ Cada regla incluye:
 
 ## Compatibilidad
 
-Java 17+ · framework-agnóstico · Maven / Gradle · cualquier IDE o entorno de texto plano
+Java 17+ (21+ para hilos virtuales) · framework-agnóstico · Maven / Gradle · cualquier IDE o entorno de texto plano
 
 ## Cómo funciona
 
@@ -40,6 +41,9 @@ El agente lee `SKILL.md` para decidir si la skill es relevante (basado en la des
 ```
 java-best-practices/
 ├── SKILL.md          ← orquestador: cuándo activar y qué reglas aplicar
-└── rule/
-    └── *.md          ← reglas individuales con ejemplos de código
+├── rule/
+│   └── *.md           ← reglas individuales con ejemplos de código
+└── config/
+    └── *.xml           ← Checkstyle, PMD, SpotBugs, formatter y snippet de pom.xml
+                            listos para copiar a un proyecto real (ver java-static-analysis.md)
 ```

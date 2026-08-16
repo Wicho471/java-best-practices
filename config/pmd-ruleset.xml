@@ -1,0 +1,170 @@
+<?xml version="1.0"?>
+<ruleset name="java-best-practices"
+	xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0
+                        https://pmd.sourceforge.io/ruleset_2_0_0.xsd">
+
+	<description>
+        Reglas PMD alineadas con java-best-practices skill.
+        Prioridades: 1-3 rompen el build | 4-5 solo reportan (warning).
+    </description>
+
+
+	<!-- ══════════════════════════════════════════════════════════════════ 
+		PRIORIDAD 1 — CRÍTICO ══════════════════════════════════════════════════════════════════ -->
+
+	<rule
+		ref="category/java/codestyle.xml/UnnecessaryFullyQualifiedName">
+		<priority>1</priority>
+		<properties>
+			<property name="reportStaticMethods" value="true" />
+			<property name="reportStaticFields" value="true" />
+		</properties>
+	</rule>
+
+	<rule name="AvoidFullyQualifiedNames"
+		language="java"
+		message="Evite el uso de nombres totalmente calificados (FQN). Use imports en su lugar."
+		class="net.sourceforge.pmd.lang.rule.xpath.XPathRule">
+		<description>
+            Detecta el uso de FQN para tipos, lo cual dificulta la lectura y viola las mejores prácticas del proyecto.
+        </description>
+		<priority>1</priority>
+		<properties>
+			<property name="xpath">
+				<value>
+<![CDATA[
+//ClassOrInterfaceType[count(Identifier) > 1]
+]]>
+				</value>
+			</property>
+		</properties>
+	</rule>
+
+	<rule ref="category/java/codestyle.xml/UseExplicitTypes">
+		<priority>1</priority>
+	</rule>
+
+	<rule ref="category/java/errorprone.xml/CloseResource">
+		<priority>1</priority>
+	</rule>
+
+	<rule ref="category/java/errorprone.xml/AvoidCatchingNPE">
+		<priority>1</priority>
+	</rule>
+
+	<rule
+		ref="category/java/errorprone.xml/DoNotThrowExceptionInFinally">
+		<priority>1</priority>
+	</rule>
+
+	<rule ref="category/java/errorprone.xml/EqualsNull">
+		<priority>1</priority>
+	</rule>
+
+	<rule ref="category/java/errorprone.xml/NullAssignment">
+		<priority>1</priority>
+	</rule>
+
+
+	<!-- ══════════════════════════════════════════════════════════════════ 
+		PRIORIDAD 2 — ALTO ══════════════════════════════════════════════════════════════════ -->
+
+	<rule
+		ref="category/java/errorprone.xml/ReturnEmptyCollectionRatherThanNull">
+		<priority>2</priority>
+	</rule>
+
+	<rule ref="category/java/bestpractices.xml/UseTryWithResources">
+		<priority>2</priority>
+	</rule>
+
+	<rule
+		ref="category/java/design.xml/AvoidThrowingRawExceptionTypes">
+		<priority>2</priority>
+	</rule>
+
+	<rule ref="category/java/design.xml/AvoidRethrowingException">
+		<priority>2</priority>
+	</rule>
+
+	<rule ref="category/java/bestpractices.xml/AvoidStringBufferField">
+		<priority>2</priority>
+	</rule>
+
+	<!-- ══════════════════════════════════════════════════════════════════ 
+		PRIORIDAD 3 — MEDIO ══════════════════════════════════════════════════════════════════ -->
+
+	<rule
+		ref="category/java/performance.xml/InefficientStringBuffering">
+		<priority>3</priority>
+	</rule>
+
+	<rule
+		ref="category/java/performance.xml/UseStringBufferForStringAppends">
+		<priority>3</priority>
+	</rule>
+
+	<rule ref="category/java/design.xml/TooManyMethods">
+		<priority>3</priority>
+		<properties>
+			<property name="maxmethods" value="15" />
+		</properties>
+	</rule>
+
+	<rule ref="category/java/design.xml/ExcessiveParameterList">
+		<priority>3</priority>
+		<properties>
+			<property name="minimum" value="5" />
+		</properties>
+	</rule>
+
+	<rule ref="category/java/errorprone.xml/AvoidDuplicateLiterals">
+		<priority>3</priority>
+		<properties>
+			<property name="maxDuplicateLiterals" value="3" />
+			<property name="skipAnnotations" value="true" />
+		</properties>
+	</rule>
+
+
+	<!-- ══════════════════════════════════════════════════════════════════ 
+		PRIORIDAD 4 — BAJO ══════════════════════════════════════════════════════════════════ -->
+
+	<rule ref="category/java/bestpractices.xml/UseStandardCharsets">
+		<priority>4</priority>
+	</rule>
+
+	<rule
+		ref="category/java/performance.xml/RedundantFieldInitializer">
+		<priority>4</priority>
+	</rule>
+
+	<rule ref="category/java/performance.xml/StringInstantiation">
+		<priority>4</priority>
+	</rule>
+
+	<rule ref="category/java/design.xml/TooManyFields">
+		<priority>4</priority>
+		<properties>
+			<property name="maxfields" value="10" />
+		</properties>
+	</rule>
+
+	<rule ref="category/java/design.xml/GodClass">
+		<priority>4</priority>
+	</rule>
+
+	<!-- Casteo sin instanceof previo → ClassCastException en runtime -->
+	<rule
+		ref="category/java/errorprone.xml/AvoidInstanceofChecksInCatchClause" />
+
+	<!-- (Object[]) collection.toArray() sin argumento → casteo inseguro -->
+	<rule ref="category/java/errorprone.xml/ClassCastExceptionWithToArray" />
+
+	<!-- Uso de tipos raw (List, Map sin genérico) que fuerzan casteos -->
+	<rule ref="category/java/codestyle.xml/GenericsNaming" />
+	<rule ref="category/java/errorprone.xml/UnnecessaryCaseChange" />
+
+</ruleset>
